@@ -24,6 +24,36 @@ export type Stat = {
   hint?: string;
 };
 
+/** A labelled figure inside a breakdown. */
+export type Detail = { label: string; value: string; hint?: string };
+
+/** A table of filed figures, year by year. */
+export type Table = {
+  columns: string[];
+  /** A null cell means the figure was not reported — never a zero. */
+  rows: (string | null)[][];
+  note?: string;
+};
+
+/** One part of a breakdown. */
+export type Section = {
+  heading: string;
+  blurb?: string;
+  details?: Detail[];
+  /** Points made in words: a reason, a warning, a link to a filing. */
+  points?: { title: string; body?: string; href?: string }[];
+  table?: Table;
+};
+
+/**
+ * Everything known about one row, for when the one-liner is not enough.
+ *
+ * Built eagerly rather than fetched on expand: it all comes from the same
+ * response the list came from, so there is nothing to wait for and no second
+ * way for it to fail.
+ */
+export type Deep = { sections: Section[] };
+
 export type Row = {
   key: string;
   title: string;
@@ -34,6 +64,8 @@ export type Row = {
   detail?: string;
   /** Somewhere to read more — a filing, a story. */
   href?: string;
+  /** The full breakdown, opened in place. */
+  deep?: Deep;
 };
 
 export type Answer = {

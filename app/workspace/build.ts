@@ -8,7 +8,7 @@
 // project: a failure is never returned as an empty list, and a figure that was
 // not reported is a dash rather than a zero.
 
-import { ask, money, pct, plainDate, type Answer, type Row } from "./answer";
+import { ask, money, pct, plainDate, type Answer, type Deep, type Row } from "./answer";
 
 // ── Undervalued companies ────────────────────────────────────────────────────
 
@@ -16,15 +16,230 @@ type ScreenRow = {
   ticker: string; name: string | null; industry: string | null;
   city: string | null; state: string | null; country: string | null;
   price: number | null; score: number | null; failure: string | null;
+  shares: number | null;
+  screened_at?: string | null;
   payload: {
-    valuation?: { priceToBook?: number | null; medianReturnOnEquity?: number | null;
-                  netCurrentAssetValuePerShare?: number | null; bookValuePerShare?: number | null };
+    valuation?: {
+      priceToBook?: number | null; priceToTangibleBook?: number | null;
+      medianReturnOnEquity?: number | null; netCurrentAssetValuePerShare?: number | null;
+      bookValuePerShare?: number | null; tangibleBookPerShare?: number | null;
+      netCashPerShare?: number | null; debtToEquity?: number | null;
+      earningsYield?: number | null; revenueGrowth?: number | null;
+      profitableYears?: { profitable: number; total: number };
+    };
     reasons?: { label: string; detail: string }[];
     warnings?: { label: string; detail: string }[];
-    years?: { year: number; assets: number | null; equity: number | null; netIncome: number | null }[];
-    filings?: { form: string; reportDate: string | null; url: string }[];
+    years?: {
+      year: number; end: string | null; assets: number | null; liabilities: number | null;
+      equity: number | null; revenue: number | null; netIncome: number | null;
+      cash: number | null; debt: number | null;
+    }[];
+    filings?: { form: string; reportDate: string | null; url: string; indexUrl?: string }[];
+    incorporated?: string | null;
+    fiscalYearEnd?: string | null;
+    exchanges?: string[] | null;
   } | null;
 };
+
+/**
+ * Everything the filings said about one company.
+ *
+ * Built from the row already in hand, so opening it costs no request and
+ * cannot fail separately from the list it came from.
+ */
+
+/**
+ * What the annual report says, in the words a person would use.
+ *
+ * Built from the filed figures, never from a summary of the prose — so every
+ * sentence here can be traced to a number the company reported, and nothing
+ * is invented about a document we have not read. Where a figure is missing
+ * the sentence is left out rather than guessed at.
+ */
+function plainReading(c: ScreenRow): string[] {
+  const y = c.payload?.years?.[0];
+  const v = c.payload?.valuation;
+  const said: string[] = [];
+  const name = c.name ?? c.ticker;
+  if (!y) return said;
+
+  const when = y.end ? `In the year to ${y.end}` : "In its latest filed year";
+
+  if (y.revenue != null) {
+    const margin = y.netIncome != null && y.revenue !== 0 ? y.netIncome / y.revenue : null;
+    const cents = margin === null ? null : Math.round(margin * 100);
+    said.push(
+      y.netIncome == null
+        ? `${when}, ${name} took ${money(y.revenue)} from customers.`
+        : y.netIncome < 0
+        ? `${when}, ${name} took ${money(y.revenue)} from customers and still lost ${money(Math.abs(y.netIncome))}.`
+        : `${when}, ${name} took ${money(y.revenue)} from customers and kept ${money(y.netIncome)} of it as profit${
+            cents !== null ? ` — about ${cents} ${cents === 1 ? "cent" : "cents"} of every dollar` : ""
+          }.`,
+    );
+  } else if (y.netIncome != null) {
+    said.push(`${when}, ${name} ${y.netIncome < 0 ? `lost ${money(Math.abs(y.netIncome))}` : `made ${money(y.netIncome)}`}.`);
+  }
+
+  if (y.assets != null && y.liabilities != null && y.equity != null) {
+    said.push(
+      `It owns ${money(y.assets)} worth of things and owes ${money(y.liabilities)}. ` +
+      `Sell everything, pay everyone off, and ${money(y.equity)} would be left for the shareholders.`,
+    );
+  }
+
+  if (v?.bookValuePerShare != null && c.price != null) {
+    const bv = v.bookValuePerShare;
+    said.push(
+      bv > c.price
+        ? `Split between the shares, that leftover is ${money(bv)} each — and a share costs ${money(c.price)}. You are paying less than the company's own books say its share of the business is worth.`
+        : `Split between the shares, that leftover is ${money(bv)} each, and a share costs ${money(c.price)} — more than the books say it holds.`,
+    );
+  }
+
+  if (v?.netCurrentAssetValuePerShare != null && c.price != null && v.netCurrentAssetValuePerShare > c.price) {
+    said.push(
+      `Even counting every building and machine as worthless, what is left after paying every debt is ${money(v.netCurrentAssetValuePerShare)} a share — still more than the ${money(c.price)} the share costs.`,
+    );
+  }
+
+  if (v?.medianReturnOnEquity != null) {
+    const r = v.medianReturnOnEquity;
+    said.push(
+      r >= 0.12
+        ? `For every dollar the shareholders have in the business it earns about ${pct(r)} a year, which is a business that genuinely compounds.`
+        : r > 0
+        ? `For every dollar the shareholders have in it, the business earns about ${pct(r)} a year — thin, and the reason a pile of assets can still be worth less than the pile.`
+        : `The business has not been earning anything on what the shareholders have in it.`,
+    );
+  }
+
+  if (v?.profitableYears && v.profitableYears.total > 0) {
+    const { profitable, total } = v.profitableYears;
+    said.push(
+      profitable === total
+        ? `It made money in all ${total} of the years on file.`
+        : `It made money in ${profitable} of the ${total} years on file, and lost it in the other ${total - profitable}.`,
+    );
+  }
+
+  if (y.debt != null && y.cash != null) {
+    said.push(
+      y.cash > y.debt
+        ? `It holds more cash (${money(y.cash)}) than debt (${money(y.debt)}).`
+        : `It owes ${money(y.debt)} and holds ${money(y.cash)} in cash, so lenders are ahead of shareholders if things go badly.`,
+    );
+  }
+
+  return said;
+}
+
+function breakdown(c: ScreenRow): Deep {
+  const v = c.payload?.valuation;
+  const years = c.payload?.years ?? [];
+  const latest = years[0];
+  const place = [c.city, c.state, c.country].filter(Boolean).join(", ");
+
+  const sections: Deep["sections"] = [];
+
+  const plain = plainReading(c);
+  if (plain.length) {
+    sections.push({
+      heading: "What its annual report says, in plain words",
+      blurb: "Every sentence here is read straight off the figures the company filed. Nothing is summarised from the document's prose, so nothing here is invented.",
+      points: plain.map(line => ({ title: "", body: line })),
+    });
+  }
+
+  sections.push({
+    heading: "What it is",
+    blurb: [c.industry, place && `Based in ${place}`].filter(Boolean).join(". ") || undefined,
+    details: [
+      { label: "Ticker", value: c.ticker },
+      { label: "Listed on", value: c.payload?.exchanges?.join(", ") || "—" },
+      { label: "Incorporated in", value: c.payload?.incorporated || "—" },
+      { label: "Share price", value: money(c.price) },
+      { label: "Shares outstanding", value: c.shares == null ? "—" : c.shares.toLocaleString() },
+      { label: "Fiscal year ends", value: c.payload?.fiscalYearEnd || "—" },
+    ],
+  });
+
+  if (latest) {
+    sections.push({
+      heading: "What it owns, and what it owes",
+      blurb: `From its latest filed year${latest.end ? `, to ${latest.end}` : ""}.`,
+      details: [
+        { label: "Total assets", value: money(latest.assets), hint: "Everything on the balance sheet" },
+        { label: "Total liabilities", value: money(latest.liabilities), hint: "Everything it owes" },
+        { label: "Book value", value: money(latest.equity), hint: "Assets less liabilities — the shareholders' share" },
+        { label: "Cash", value: money(latest.cash) },
+        { label: "Debt", value: money(latest.debt) },
+        { label: "Revenue", value: money(latest.revenue) },
+        { label: "Profit", value: money(latest.netIncome), hint: latest.netIncome != null && latest.netIncome < 0 ? "A loss" : undefined },
+      ],
+    });
+  }
+
+  if (v) {
+    sections.push({
+      heading: "What it would be worth broken up",
+      blurb: "Per share. The liquidation figure counts every building and machine as worthless — it is a floor, not a valuation.",
+      details: [
+        { label: "Book value", value: money(v.bookValuePerShare ?? null) },
+        { label: "Tangible book", value: money(v.tangibleBookPerShare ?? null), hint: "Goodwill and intangibles removed" },
+        { label: "Liquidation value", value: money(v.netCurrentAssetValuePerShare ?? null), hint: "Current assets less ALL liabilities" },
+        { label: "Net cash", value: money(v.netCashPerShare ?? null), hint: "After paying off every debt" },
+        { label: "Price to book", value: v.priceToBook == null ? "—" : `${v.priceToBook.toFixed(2)}×` },
+        { label: "Return on equity", value: pct(v.medianReturnOnEquity ?? null), hint: "Median across filed years" },
+        { label: "Debt to equity", value: v.debtToEquity == null ? "—" : `${v.debtToEquity.toFixed(2)}×` },
+        { label: "Profitable years", value: v.profitableYears ? `${v.profitableYears.profitable} of ${v.profitableYears.total}` : "—" },
+      ],
+    });
+  }
+
+  const reasons = c.payload?.reasons ?? [];
+  sections.push({
+    heading: "Why it looks cheap",
+    blurb: reasons.length ? undefined : "Nothing in the filings made it look cheap. It is listed because it was screened, not because it passed.",
+    points: reasons.map(r => ({ title: r.label, body: r.detail })),
+  });
+
+  const warnings = c.payload?.warnings ?? [];
+  sections.push({
+    heading: "What is wrong with it",
+    blurb: warnings.length ? undefined : "Nothing in the filings counted against it.",
+    points: warnings.map(w => ({ title: w.label, body: w.detail })),
+  });
+
+  if (years.length) {
+    sections.push({
+      heading: `Every year it filed (${years[years.length - 1].year}–${years[0].year})`,
+      table: {
+        columns: ["Year", "Revenue", "Profit", "Assets", "Liabilities", "Book value"],
+        rows: years.map(y => [
+          String(y.year), money(y.revenue), money(y.netIncome),
+          money(y.assets), money(y.liabilities), money(y.equity),
+        ]),
+        note: "A dash means the company did not file that figure — not that it is zero.",
+      },
+    });
+  }
+
+  const filings = c.payload?.filings ?? [];
+  sections.push({
+    heading: "Read the report yourself",
+    blurb: filings.length
+      ? "These are the audited annual reports every figure above came from. Worth knowing what is in one that is NOT in the numbers: the auditor's opinion — whether they signed it off cleanly or flagged doubt about the company surviving — and the sections where management explains, in writing, what went well, what went wrong and what could go wrong next. Those are prose, so no screen can read them for you."
+      : "No annual report was found for this filer, so there is nothing to read behind these figures.",
+    points: filings.slice(0, 8).map(f => ({
+      title: `${f.form}${f.reportDate ? ` · year to ${f.reportDate}` : ""}`,
+      body: "Opens at the SEC, exactly as the company filed it",
+      href: f.url,
+    })),
+  });
+
+  return { sections };
+}
 
 export async function undervalued(): Promise<Answer> {
   const r = await ask<{ rows?: ScreenRow[]; screened?: number; failed?: number }>("/api/value-screen?limit=200");
@@ -69,7 +284,7 @@ export async function undervalued(): Promise<Answer> {
         v?.medianReturnOnEquity != null ? `${pct(v.medianReturnOnEquity)} return on equity` : null,
         warn ? `but: ${warn.toLowerCase()}` : null,
       ].filter(Boolean).join(" · "),
-      href: c.payload?.filings?.[0]?.url,
+      deep: breakdown(c),
     };
   });
 
