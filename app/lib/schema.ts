@@ -98,6 +98,52 @@ export const MIGRATIONS: Migration[] = [
         on daily_bars (date);
     `,
   },
+
+  {
+    // What the value screen worked out about each company, from its filings.
+    //
+    // Stored rather than computed per request because reading one company's
+    // filing history from EDGAR means downloading several megabytes, and a
+    // page that did that for two hundred companies would never finish. The
+    // screen runs on a schedule and the page reads what it left behind.
+    //
+    // `failure` is a column and not an absent row on purpose. A company that
+    // could not be screened and a company that was screened and found
+    // uninteresting are different facts, and a screen that silently drops the
+    // first is a screen whose coverage nobody can audit.
+    name: "value_screen",
+    sql: `
+      create table if not exists value_screen (
+        ticker       text primary key,
+        cik          text,
+        name         text,
+        industry     text,
+        city         text,
+        state        text,
+        country      text,
+        price        numeric,
+        shares       numeric,
+        score        int,
+        -- The assessment in full: every filed year, the reasons, the warnings
+        -- and the links to the annual reports. Held together so the page can
+        -- show everything about a company without going back to EDGAR.
+        payload      jsonb,
+        failure      text,
+        screened_at  timestamptz not null default now()
+      );
+    `,
+  },
+  {
+    name: "value_screen_indexes",
+    sql: `
+      -- The page's main query: best first, failures excluded.
+      create index if not exists value_screen_score_idx
+        on value_screen (score desc nulls last);
+      -- The screener's own query: whatever is most overdue for a refresh.
+      create index if not exists value_screen_screened_at_idx
+        on value_screen (screened_at);
+    `,
+  },
 ];
 
 /**

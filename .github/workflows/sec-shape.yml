@@ -1,0 +1,195 @@
+# Can the deployment read SEC EDGAR, and does the parser read it correctly?
+#
+# This workflow used to ask EDGAR directly. It cannot: SEC rate-limits by IP,
+# and a GitHub runner's shared AWS egress is over the threshold before this
+# project sends a single request. Every form of User-Agent came back HTTP 403,
+# "Request Rate Threshold Exceeded" — so a runner's answer says nothing about
+# whether the feature works.
+#
+# The network that matters is the deployment's, because that is where the
+# screen will run. This sandbox cannot reach the deployment and the runner
+# cannot reach SEC, but the runner CAN reach the deployment — so the runner
+# asks the deployment, and the deployment asks SEC.
+#
+#   runner ──can──> deployment ──?──> SEC
+#   runner ──cannot──────────────────> SEC
+#
+# /api/health/sec does the real work: it fetches, parses with the same code the
+# feature uses, and reports what it extracted rather than only what it fetched.
+# Reaching EDGAR is the easy half; reading it correctly is the half that goes
+# wrong quietly.
+
+name: Check SEC EDGAR response shape
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Deployment to ask"
+        required: true
+        default: "https://traxora-ai.vercel.app"
+      ticker:
+        description: "Ticker to inspect in detail"
+        required: true
+        default: "AAPL"
+  # Also on a change to this file, so the shapes can be checked from a pull
+  # request: workflow_dispatch only works once a workflow is on the default
+  # branch, and the point is to learn what EDGAR sends BEFORE the parser
+  # merges. On a pull request it asks that PR's own preview deployment.
+  pull_request:
+    paths:
+      - ".github/workflows/sec-shape.yml"
+      - "app/lib/secEdgar.ts"
+      - "app/api/health/sec/route.ts"
+
+permissions:
+  contents: read
+  deployments: read
+  statuses: read
+
+concurrency:
+  group: sec-shape-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Ask the deployment what EDGAR sends
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_SITE: ${{ inputs.site }}
+          TICKER: ${{ inputs.ticker || 'AAPL' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::CRON_SECRET is not set in this repository's secrets."
+            echo "Settings -> Secrets and variables -> Actions -> New repository secret, named CRON_SECRET."
+            exit 1
+          fi
+
+          # On a pull request, ask that PR's preview rather than production, so
+          # the code being reviewed is the code being probed. Vercel reports a
+          # preview to GitHub as a deployment status, which is where the URL
+          # comes from.
+          SITE="${INPUT_SITE:-}"
+          if [ -n "${HEAD_SHA:-}" ]; then
+            echo "Looking for a preview deployment of $HEAD_SHA..."
+            for attempt in $(seq 1 10); do
+              preview=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+                          --jq '[.[] | select(.state == "success")
+                                      | select(.target_url // "" | test("vercel\\.app"))]
+                                | .[0].target_url // empty' 2>/dev/null) || preview=""
+              if [ -z "$preview" ]; then
+                preview=$(gh api "repos/$REPO/deployments?sha=$HEAD_SHA" \
+                            --jq '[.[] | select(.environment | test("review|preview|Preview"; "i"))]
+                                  | .[0].id // empty' 2>/dev/null \
+                          | while read -r id; do
+                              [ -n "$id" ] && gh api "repos/$REPO/deployments/$id/statuses" \
+                                --jq '[.[] | select(.state == "success")] | .[0].environment_url // empty' 2>/dev/null
+                            done) || preview=""
+              fi
+              if [ -n "$preview" ]; then
+                SITE="$preview"
+                echo "  preview: $SITE"
+                break
+              fi
+              echo "  not ready yet (attempt $attempt of 10); waiting 30s"
+              sleep 30
+            done
+            if [ -z "$SITE" ]; then
+              echo "::warning::No preview deployment found for this commit."
+              echo "::warning::Falling back to production, which may not yet carry this branch's code."
+              SITE="https://traxora-ai.vercel.app"
+            fi
+          fi
+          SITE="${SITE%/}"
+
+          echo ""
+          echo "Asking $SITE about $TICKER"
+          echo ""
+
+          # The secret goes in a header, never the URL: a URL ends up in logs.
+          rc=0
+          body=$(curl -sS --max-time 120 \
+                   -H "Authorization: Bearer $CRON_SECRET" \
+                   -w '\n%{http_code}' \
+                   "$SITE/api/health/sec?ticker=$TICKER") || rc=$?
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Could not reach the deployment (curl exit $rc)."
+            echo "Exit 6 is a name that does not resolve and 7 is a refused connection —"
+            echo "both mean the site URL is wrong, not that the deployment is unwell."
+            exit 1
+          fi
+
+          code=$(printf '%s' "$body" | tail -n1)
+          json=$(printf '%s' "$body" | sed '$d')
+
+          echo "HTTP $code"
+          echo ""
+
+          if [ "$code" = "404" ]; then
+            echo "::error::The deployment has no /api/health/sec route, so it is running code"
+            echo "::error::from before this branch. Nothing was probed."
+            exit 1
+          fi
+
+          if [ "$code" = "401" ]; then
+            echo "The deployment refused the request:"
+            printf '%s' "$json" | jq . 2>/dev/null || printf '%s\n' "$json"
+            echo ""
+            echo "::error::Not authorised. If the reason is no_session, this deployment has no"
+            echo "::error::CRON_SECRET set for its environment — a Vercel preview does not"
+            echo "::error::inherit production's variables unless they are scoped to Preview."
+            exit 1
+          fi
+
+          if [ "$code" != "200" ]; then
+            echo "::error::Unexpected HTTP $code from the deployment."
+            printf '%s' "$json" | head -c 2000
+            exit 1
+          fi
+
+          echo "═══════════ what the deployment reported ═══════════"
+          printf '%s' "$json" | jq . 2>/dev/null || printf '%s\n' "$json"
+
+          echo ""
+          echo "═══════════ the short version ═══════════"
+          printf '%s' "$json" | jq -r '
+            "  reachable:       \(.reach.reached)",
+            "  companies known: \(.reach.companies // "—")",
+            "  fiscal years:    \(.detail.parsed_years // "—")  \(.detail.year_range // "")",
+            "  shares:          \(.detail.shares_outstanding // "—")",
+            "  document check:  \(.detail.document_check | tostring)",
+            "  verdict:         \(.verdict)"
+          ' 2>/dev/null || true
+
+          echo ""
+          echo "  fields no filer in the sweep reported (these need another concept name):"
+          printf '%s' "$json" | jq -r '
+            [.detail.concept_coverage // {}] + [(.other_filers // {}) | to_entries[] | .value.coverage // {}]
+            | map(to_entries) | flatten
+            | group_by(.key)
+            | map(select(all(.[]; .value == null)) | .[0].key)
+            | if length == 0 then "    none — every field was read for at least one filer"
+              else .[] | "    \(.)" end
+          ' 2>/dev/null || true
+
+          # A reachable EDGAR is the whole precondition for the feature. If it is
+          # not reachable the run must fail, or a red light looks like a green one.
+          reached=$(printf '%s' "$json" | jq -r '.reach.reached // false' 2>/dev/null)
+          if [ "$reached" != "true" ]; then
+            echo ""
+            echo "::error::The deployment could not reach EDGAR. The screen cannot be built"
+            echo "::error::on this source from this host until that is resolved."
+            exit 1
+          fi
+
+          echo ""
+          echo "Done. Everything above came from a real response, not a guess at one."
