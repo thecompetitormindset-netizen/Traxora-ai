@@ -2,38 +2,39 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PaywallGuard from "@/app/components/PaywallGuard";
-import Topbar from "../components/Topbar";
 import { EmbeddedProvider } from "../components/EmbeddedSection";
-import { GROUPS, ALL_SECTIONS, type Section, type SectionId } from "./sections";
-import { SECTION_ICON, Chevron } from "./icons";
+import { ALL_SECTIONS, type Section, type SectionId } from "./sections";
 
-// One screen that does everything.
+// The whole app behind one line of type.
 //
-// No rail, no tabs, nothing to navigate to. Every section of the app is here;
-// opening one opens it where it sits and the address bar never changes.
+// There is no rail, no tabs, no tiles and no menu. Either a section fills the
+// screen or the screen is empty and waiting for you. Everything is reached by
+// typing, so the interface is a caret and the names of things.
 //
-// ── The shape of the screen ──────────────────────────────────────────────────
+// ── How it behaves ───────────────────────────────────────────────────────────
 //
-// Everything lives in one wrapping flex row. A closed section is a tile, so
-// several sit side by side and most of the app is visible at a glance; an open
-// one takes the full width, which pushes it onto its own line and lets the
-// tiles around it regroup. Order is preserved either way, and — the reason it
-// is built this way rather than as two lists — every section keeps ONE place
-// in the DOM whether it is open or closed. Moving a panel between containers
-// would remount it, and remounting is exactly how you lose the half-typed
-// order this screen promises to keep.
+// Empty, it shows a caret and — quietly, in small grey type — the names of
+// everything you could ask for. That is the only concession to discovery, and
+// it is deliberately not a menu: those names are what you can type, shown so
+// that nobody has to guess.
 //
-// A filter sits at the top. With twenty-three sections, typing three letters
-// beats any menu, and it is one box rather than another layer of navigation.
+// Typing anywhere starts a search. Enter opens the best match, which fills the
+// screen. Typing again, over a section, lifts the search back over it without
+// leaving: the section stays exactly as it was underneath. Escape backs out one
+// step — out of the search, then out of the section.
 //
-// ── Why blocks are built lazily and never torn down ──────────────────────────
+// ── Two things that make this work rather than merely look good ──────────────
 //
-// Each block is the SAME component that serves its own route — /dashboard and
-// the Overview block are one file, so a fix to one is a fix to both. Building
-// all twenty-three at once would fire every request in the app before any of
-// it could be used, so a block is built when first opened. Closing one hides
-// it rather than destroying it, so a chosen symbol and a scroll position are
-// still there when it opens again.
+// A section never unmounts. Every one you have opened stays built and hidden,
+// so switching away and back costs nothing and keeps a half-typed order, a
+// chosen symbol and a scroll position. Panels are built on first use, because
+// building twenty-three at once would fire every request in the app.
+//
+// Typing is only captured when it would otherwise be thrown away. The sections
+// are full of inputs — an order ticket, a chat box, a search field — and
+// stealing keystrokes from them would make the app unusable. So a keypress
+// only opens the search when focus is not already in something that takes
+// text, and Cmd/Ctrl-K always works regardless.
 
 import P_overview from "../dashboard/page";
 import P_signals from "../analysis/page";
@@ -61,7 +62,7 @@ import P_settings from "../settings/page";
 
 // Imported directly rather than through next/dynamic: these are App Router
 // page modules, and dynamic-importing one asks the client bundler for a chunk
-// it never emitted, which 500s and stops the whole screen hydrating.
+// it never emitted, which 500s and stops the screen hydrating.
 const PANELS: Record<SectionId, React.ComponentType> = {
   overview: P_overview, signals: P_signals, options: P_options, practice: P_practice,
   journal: P_journal, markets: P_markets, stocks: P_stocks, futures: P_futures,
@@ -71,180 +72,290 @@ const PANELS: Record<SectionId, React.ComponentType> = {
   alerts: P_alerts, guide: P_guide, settings: P_settings,
 };
 
-/** Open on a first visit: one section, so the screen is usable immediately. */
-const DEFAULT_OPEN: SectionId[] = ["overview"];
-const STORAGE_KEY = "traxora_workspace_open";
+const STORAGE_KEY = "traxora_spotlight_last";
 
-export default function WorkspacePage() {
-  const [open, setOpen] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
-  // Everything ever opened. Kept built so reopening is instant and unchanged.
-  const [built, setBuilt] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
+/**
+ * Rank sections against what has been typed.
+ *
+ * A match on the start of the name beats a match inside it, which beats a
+ * match in the description — so "ma" offers Market before Practice, and two
+ * letters usually land on the right thing. Letters must appear in order but
+ * need not be adjacent, so "unv" still finds Undervalued.
+ */
+export function rank(sections: Section[], raw: string): Section[] {
+  const q = raw.trim().toLowerCase();
+  if (!q) return [];
+
+  const scored: Array<{ s: Section; score: number }> = [];
+  for (const s of sections) {
+    const name = s.label.toLowerCase();
+    const blurb = s.blurb.toLowerCase();
+
+    let score = -1;
+    if (name.startsWith(q)) score = 0;
+    else if (name.includes(q)) score = 1;
+    else if (subsequence(name, q)) score = 2;
+    else if (blurb.includes(q)) score = 3;
+
+    if (score >= 0) scored.push({ s, score });
+  }
+
+  return scored
+    .sort((a, b) => a.score - b.score || a.s.label.localeCompare(b.s.label))
+    .map(x => x.s);
+}
+
+/** Do the letters of `q` appear in `text`, in order? */
+function subsequence(text: string, q: string): boolean {
+  let i = 0;
+  for (const ch of text) {
+    if (ch === q[i]) i++;
+    if (i === q.length) return true;
+  }
+  return i === q.length;
+}
+
+export default function SpotlightPage() {
+  /** The section filling the screen, or null for the void. */
+  const [active, setActive] = useState<SectionId | null>(null);
+  /** Everything ever opened. Kept mounted so returning costs nothing. */
+  const [built, setBuilt] = useState<Set<SectionId>>(() => new Set());
+  /** Whether the search is up. In the void it always is. */
+  const [searching, setSearching] = useState(true);
   const [query, setQuery] = useState("");
-  const filterRef = useRef<HTMLInputElement>(null);
+  const [cursor, setCursor] = useState(0);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return;
-      const ids = (JSON.parse(saved) as string[]).filter(
-        (id): id is SectionId => ALL_SECTIONS.some(s => s.id === id),
-      );
-      if (ids.length === 0) return;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setOpen(new Set(ids));
-       
-      setBuilt(new Set(ids));
-    } catch {
-      // Private browsing, or something else wrote nonsense here. The default
-      // arrangement is perfectly usable.
-    }
-  }, []);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  // The body is padded to the left to clear the fixed rail that every other
-  // page has. This page has none, so that padding would leave an empty band
-  // down the side of it. Taken off again on the way out, so the pages that do
-  // have a rail still get their space.
+  const hits = useMemo(() => rank(ALL_SECTIONS, query), [query]);
+  const showing = query.trim().length > 0;
+
+  // The body is padded to the left to clear the rail every other page has.
+  // There is no rail here, so that padding would leave an empty band.
   useEffect(() => {
     document.body.classList.add("no-rail");
     return () => document.body.classList.remove("no-rail");
   }, []);
 
-  // "/" jumps to the filter, the way it does in every tool that has one.
+  // Come back to what you were last looking at.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved && ALL_SECTIONS.some(s => s.id === saved)) {
+        const id = saved as SectionId;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setActive(id);
+         
+        setBuilt(new Set([id]));
+         
+        setSearching(false);
+      }
+    } catch {
+      // Private browsing. The void is a perfectly good place to start.
+    }
+  }, []);
+
+  const open = useCallback((id: SectionId) => {
+    setActive(id);
+    setBuilt(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+    setSearching(false);
+    setQuery("");
+    setCursor(0);
+    try { localStorage.setItem(STORAGE_KEY, id); } catch { /* nothing to do */ }
+  }, []);
+
+  const toVoid = useCallback(() => {
+    setActive(null);
+    setSearching(true);
+    setQuery("");
+    setCursor(0);
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* nothing to do */ }
+  }, []);
+
+  // Typing anywhere starts a search — but only where the keystroke would
+  // otherwise be thrown away. Sections are full of inputs, and stealing
+  // characters from an order ticket would make the app unusable.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
-      const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+      const inField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        || el instanceof HTMLSelectElement
         || (el instanceof HTMLElement && el.isContentEditable);
-      if (e.key === "/" && !typing) { e.preventDefault(); filterRef.current?.focus(); }
-      if (e.key === "Escape" && el === filterRef.current) { setQuery(""); filterRef.current?.blur(); }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearching(true);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "Escape") {
+        if (searching && active) { setSearching(false); setQuery(""); }
+        else if (active) toVoid();
+        else setQuery("");
+        return;
+      }
+
+      // Already typing into something real: leave it alone.
+      if (inField && el !== inputRef.current) return;
+
+      const printable = e.key.length === 1 && e.key !== " ";
+
+      if (!searching && printable) {
+        e.preventDefault();
+        setSearching(true);
+        setQuery(e.key);
+        setCursor(0);
+        return;
+      }
+
+      // The search is up but the caret is not in the field — because a click
+      // landed on empty space, which is the most natural thing in the world to
+      // do on a screen made of empty space. Without this the next keystroke
+      // goes nowhere and the app looks broken.
+      if (searching && el !== inputRef.current) {
+        if (printable) {
+          e.preventDefault();
+          inputRef.current?.focus();
+          setQuery(q => q + e.key);
+          setCursor(0);
+        } else if (e.key === "Backspace") {
+          e.preventDefault();
+          inputRef.current?.focus();
+          setQuery(q => q.slice(0, -1));
+          setCursor(0);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const pick = hits[cursor];
+          if (pick) open(pick.id);
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setCursor(c => Math.min(c + 1, hits.length - 1));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setCursor(c => Math.max(c - 1, 0));
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [searching, active, toVoid, hits, cursor, open]);
 
-  const remember = useCallback((ids: Set<SectionId>) => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...ids])); } catch { /* nothing to do */ }
-  }, []);
+  // Keep the (invisible) field focused whenever the search is up, so every
+  // keystroke lands somewhere real rather than being simulated.
+  useEffect(() => {
+    if (searching) inputRef.current?.focus();
+  }, [searching, query]);
 
-  const toggle = useCallback((id: SectionId) => {
-    setOpen(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      remember(next);
-      return next;
-    });
-    setBuilt(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
-  }, [remember]);
+  const onFieldKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setCursor(c => Math.min(c + 1, hits.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setCursor(c => Math.max(c - 1, 0)); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = hits[cursor];
+      if (pick) open(pick.id);
+    }
+  };
 
-  const setAll = useCallback((wantOpen: boolean) => {
-    const next = wantOpen ? new Set(ALL_SECTIONS.map(s => s.id)) : new Set<SectionId>();
-    setOpen(next);
-    if (wantOpen) setBuilt(next);
-    remember(next);
-  }, [remember]);
+  const search = (
+    <>
+      <div className="sl-caret-line">
+        <span className={`sl-typed ${query ? "" : "is-empty"}`}>
+          {query || "start typing…"}
+        </span>
+        <span className="sl-caret" aria-hidden="true" />
+      </div>
 
-  const matches = useCallback((s: Section) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return s.label.toLowerCase().includes(q) || s.blurb.toLowerCase().includes(q);
-  }, [query]);
+      <input
+        ref={inputRef}
+        className="sl-input"
+        value={query}
+        onChange={e => { setQuery(e.target.value); setCursor(0); }}
+        onKeyDown={onFieldKey}
+        aria-label="Type the name of any part of Traxora"
+        autoComplete="off"
+        spellCheck={false}
+      />
 
-  const found = useMemo(() => ALL_SECTIONS.filter(matches).length, [matches]);
-  const openCount = open.size;
+      {showing ? (
+        <div className="sl-results" role="listbox" aria-label="Matches">
+          {hits.length === 0 ? (
+            <p className="sl-none">Nothing is called that.</p>
+          ) : hits.slice(0, 7).map((s, i) => (
+            <button
+              key={s.id}
+              role="option"
+              aria-selected={i === cursor}
+              data-active={i === cursor}
+              className="sl-hit"
+              onMouseEnter={() => setCursor(i)}
+              onClick={() => open(s.id)}
+            >
+              <span>
+                <span className="sl-hit-name">{s.label}</span>
+                <span className="sl-hit-blurb">{s.blurb}</span>
+              </span>
+              <span className="sl-hit-key">enter</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        // Not a menu: these are the words you can type, shown so nobody has
+        // to guess what exists.
+        <div className="sl-names">
+          {ALL_SECTIONS.map(s => (
+            <button key={s.id} className="sl-name" onClick={() => open(s.id)}>
+              {s.label.toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const activeSection = active ? ALL_SECTIONS.find(s => s.id === active) : null;
 
   return (
     <PaywallGuard>
-      <div className="ws-root">
-        <Topbar />
-
-        <div className="ws-wrap">
-          <header className="ws-head">
-            <div>
-              <h1 className="ws-title">Everything, here</h1>
-              <p className="ws-sub">
-                Every part of Traxora on one screen. Open what you need — it opens right here.
-              </p>
+      <div className="sl-root">
+        {active === null ? (
+          <div className="sl-void">{search}</div>
+        ) : (
+          <>
+            {/* Every section ever opened stays mounted; only one is shown. A
+                remount would lose whatever was typed or chosen inside it. */}
+            <div className="sl-stage workspace-panels">
+              {ALL_SECTIONS.filter(s => built.has(s.id)).map(s => {
+                const Panel = PANELS[s.id];
+                return (
+                  <div key={s.id} className="sl-pane" hidden={s.id !== active}>
+                    <EmbeddedProvider>
+                      <Panel />
+                    </EmbeddedProvider>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="ws-tools">
-              <div className="ws-filter">
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
-                     fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-                  <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" />
-                </svg>
-                <input
-                  ref={filterRef}
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Find a section…"
-                  aria-label="Find a section"
-                  spellCheck={false}
-                />
-                <kbd aria-hidden="true">/</kbd>
+            <div className="sl-tag">
+              <span><b>{activeSection?.label}</b></span>
+              <button onClick={() => setSearching(true)}>switch</button>
+              <button onClick={toVoid}>close</button>
+            </div>
+
+            {searching && (
+              <div className="sl-overlay" role="dialog" aria-modal="true" aria-label="Find a section">
+                {search}
               </div>
-              <button onClick={() => setAll(openCount === 0)} className="ws-ghost">
-                {openCount === 0 ? "Open all" : "Close all"}
-              </button>
-            </div>
-          </header>
+            )}
+          </>
+        )}
 
-          {query.trim() && (
-            <p className="ws-count" role="status">
-              {found === 0
-                ? `Nothing matches “${query.trim()}”.`
-                : `${found} section${found === 1 ? " matches" : "s match"} “${query.trim()}”.`}
-            </p>
-          )}
-
-          {/* One wrapping row. A closed section is a tile and sits beside its
-              neighbours; an open one is full width and takes its own line. Both
-              are the same element, so nothing is ever remounted. */}
-          <div className="workspace-panels ws-flow">
-            {GROUPS.map(group => {
-              const anyVisible = group.sections.some(matches);
-              return (
-                <div key={group.id} className="ws-contents" role="group" aria-label={group.label}>
-                  <h2 className="ws-group-label" hidden={!anyVisible}><span>{group.label}</span></h2>
-
-                  {group.sections.map(s => {
-                    const isOpen = open.has(s.id);
-                    const Panel = PANELS[s.id];
-                    return (
-                      <section
-                        key={s.id}
-                        className={`ws-item ${isOpen ? "is-open" : "is-closed"}`}
-                        hidden={!matches(s)}
-                        aria-label={s.label}
-                      >
-                        <button
-                          onClick={() => toggle(s.id)}
-                          aria-expanded={isOpen}
-                          aria-controls={`block-${s.id}`}
-                          className="ws-head-btn"
-                        >
-                          <span className="ws-ico">{SECTION_ICON[s.id]}</span>
-                          <span className="ws-text">
-                            <span className="ws-name">{s.label}</span>
-                            <span className="ws-blurb">{s.blurb}</span>
-                          </span>
-                          <span className="ws-chev"><Chevron open={isOpen} /></span>
-                        </button>
-
-                        {built.has(s.id) && (
-                          <div id={`block-${s.id}`} className="ws-body" hidden={!isOpen}>
-                            <EmbeddedProvider>
-                              <Panel />
-                            </EmbeddedProvider>
-                          </div>
-                        )}
-                      </section>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <p className="sl-hint">
+          {active === null
+            ? <>type a name · <kbd>↑</kbd> <kbd>↓</kbd> to choose · <kbd>enter</kbd> to open</>
+            : <>type to switch · <kbd>esc</kbd> to go back</>}
+        </p>
       </div>
     </PaywallGuard>
   );

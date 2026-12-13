@@ -2768,285 +2768,209 @@ body::before {
   height: min(70svh, 44rem);
 }
 
-/* ══ THE ONE SCREEN ═══════════════════════════════════════════════════════════
-   Every colour here comes from a theme token, so the screen is correct in the
-   dark, light, clean and ember themes rather than tuned for the one it was
-   designed in. Nothing is hardcoded except the geometry. */
+/* ══ SPOTLIGHT ════════════════════════════════════════════════════════════════
+   The whole app behind one line of type.
+   There is no menu, no rail and no tiles. Either a section fills the screen or
+   the screen is empty and waiting. Everything is reached by typing, so the
+   interface is a caret and the names of things.
+   Every colour is a theme token, so this is right in all four themes. */
 
-.ws-root {
+.sl-root {
+  position: relative;
   min-height: 100vh;
   background:
-    radial-gradient(90rem 40rem at 15% -10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
-    radial-gradient(70rem 36rem at 95% 0%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 55%),
+    radial-gradient(60rem 38rem at 50% -8%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%),
     var(--bg-canvas);
 }
 
-.ws-wrap {
-  max-width: 1680px;
-  margin: 0 auto;
-  padding: 0 clamp(1rem, 3vw, 2.5rem) 8rem;
-}
+/* ── The void: nothing but an invitation ──────────────────────────────────── */
 
-/* ── Header ───────────────────────────────────────────────────────────────── */
-
-.ws-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1.25rem;
-  padding: clamp(1.75rem, 4vw, 3rem) 0 1.5rem;
-}
-
-.ws-title {
-  margin: 0;
-  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-  background: linear-gradient(135deg,
-    var(--text-primary) 0%,
-    color-mix(in srgb, var(--text-primary) 70%, var(--accent)) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.ws-sub {
-  margin: 0.5rem 0 0;
-  max-width: 48ch;
-  font-size: 0.95rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.ws-tools { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-
-.ws-filter {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: min(22rem, 70vw);
-  padding: 0.6rem 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-.ws-filter:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-.ws-filter input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 0.925rem;
-  color: var(--text-primary);
-}
-.ws-filter input::placeholder { color: var(--text-muted); }
-.ws-filter kbd {
-  padding: 0.1rem 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.7rem;
-  font-family: inherit;
-  color: var(--text-muted);
-}
-
-.ws-ghost {
-  padding: 0.62rem 1.05rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-surface);
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
-}
-.ws-ghost:hover {
-  color: var(--text-primary);
-  border-color: var(--border-hover);
-  background: var(--bg-elevated);
-}
-
-.ws-count {
-  margin: 0 0 1rem;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-}
-
-/* ── The flow: tiles that wrap, open sections that break the line ─────────── */
-
-/* A grid rather than a wrapping flex row, so every tile is the same width and
-   rows stay even — with flex, the leftovers on a part-filled row grow to fill
-   it and a group ending in one section gets a single enormous tile. An open
-   section spans every column, which puts it on its own line without needing a
-   separate container to live in. */
-.ws-flow {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: 0.75rem;
-  align-items: start;
-}
-
-/* The group wrapper must not become a flex item itself, or the tiles inside it
-   could not sit beside tiles from the next group's row. `display: contents`
-   keeps the grouping in the markup for screen readers and lets the children
-   lay out as if it were not there. */
-.ws-contents { display: contents; }
-
-.ws-group-label {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  margin: 1.75rem 0 0.35rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.ws-group-label::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(to right, var(--border), transparent);
-}
-.ws-group-label[hidden] { display: none; }
-
-.ws-item {
+.sl-void {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--bg-surface);
-  overflow: hidden;
-  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
-}
-.ws-item[hidden] { display: none; }
-
-/* Closed: a tile, one grid cell wide. */
-.ws-item.is-closed { grid-column: span 1; }
-.ws-item.is-closed:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 10px 28px -16px color-mix(in srgb, var(--accent) 60%, transparent);
-}
-.ws-item.is-closed:hover .ws-ico {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.ws-item.is-closed:hover .ws-chev { transform: translateX(2px); opacity: 1; }
-
-/* Open: its own line, the full width, and lifted off the page. */
-.ws-item.is-open {
-  grid-column: 1 / -1;
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
-  box-shadow: 0 24px 60px -40px color-mix(in srgb, var(--accent) 70%, transparent);
-}
-
-.ws-head-btn {
-  display: flex;
   align-items: center;
-  gap: 0.9rem;
-  width: 100%;
-  padding: 1rem 1.1rem;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2rem 1.25rem 6rem;
+  text-align: center;
+}
+
+.sl-caret-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.5rem;
+  max-width: min(60rem, 92vw);
+}
+
+.sl-typed {
+  font-size: clamp(2rem, 7vw, 4.5rem);
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.sl-typed.is-empty { color: var(--text-muted); font-weight: 200; }
+
+.sl-caret {
+  display: inline-block;
+  width: 2px;
+  height: clamp(2rem, 6vw, 3.6rem);
+  background: var(--accent);
+  animation: slBlink 1.1s steps(1, end) infinite;
+}
+@keyframes slBlink { 50% { opacity: 0; } }
+
+/* The names of things, quietly. Not a menu — just what you can type. */
+.sl-names {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem 1.4rem;
+  max-width: min(58rem, 92vw);
+  margin-top: clamp(2rem, 6vw, 3.5rem);
+}
+.sl-name {
+  padding: 0.3rem 0.1rem;
   border: 0;
   background: transparent;
-  text-align: left;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text-muted);
   cursor: pointer;
-  color: inherit;
+  transition: color 160ms ease;
 }
-.ws-item.is-open .ws-head-btn {
-  border-bottom: 1px solid var(--border);
-  background: linear-gradient(to bottom,
-    color-mix(in srgb, var(--accent) 7%, transparent), transparent);
-}
-.ws-head-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -4px;
-  border-radius: 18px;
+.sl-name:hover { color: var(--text-primary); }
+.sl-name.is-hit { color: var(--accent); }
+
+/* ── Results while typing ─────────────────────────────────────────────────── */
+
+.sl-results {
+  width: min(44rem, 92vw);
+  margin-top: clamp(1.5rem, 4vw, 2.5rem);
+  text-align: left;
 }
 
-.ws-ico {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 12px;
-  background: var(--bg-elevated);
+.sl-hit {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
   color: var(--text-secondary);
-  transition: color 200ms ease, background 200ms ease;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
 }
-.ws-item.is-open .ws-ico {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-}
-
-.ws-text { min-width: 0; flex: 1; }
-.ws-name {
-  display: block;
-  font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+.sl-hit[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--text-primary);
 }
-/* Open, the header is a control strip, not a title: the panel below brings
-   its own heading, and two of the same word a hundred pixels apart reads as a
-   mistake. Quiet the name and drop the blurb the panel is about to explain. */
-.ws-item.is-open .ws-name {
-  font-size: 0.9rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text-secondary);
-}
-.ws-item.is-open .ws-blurb { display: none; }
-.ws-item.is-open .ws-head-btn { padding: 0.7rem 1.1rem; }
-.ws-item.is-open .ws-ico { width: 2rem; height: 2rem; border-radius: 10px; }
-.ws-blurb {
-  display: block;
-  margin-top: 0.15rem;
-  font-size: 0.83rem;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-
-.ws-chev {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
+.sl-hit[data-active="true"] .sl-hit-name { color: var(--accent); }
+.sl-hit-name { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.015em; color: var(--text-primary); }
+.sl-hit-blurb { display: block; margin-top: 0.1rem; font-size: 0.85rem; color: var(--text-secondary); }
+.sl-hit-key {
+  margin-left: auto;
+  font-size: 0.75rem;
   color: var(--text-muted);
-  opacity: 0.7;
-  transition: transform 200ms ease, opacity 200ms ease, color 200ms ease;
+  opacity: 0;
 }
-.ws-item.is-open .ws-chev { color: var(--accent); opacity: 1; }
+.sl-hit[data-active="true"] .sl-hit-key { opacity: 1; }
 
-.ws-body { padding: 0.5rem 1rem 1.25rem; }
-.ws-body[hidden] { display: none; }
-.ws-item.is-open .ws-body { animation: wsReveal 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-none { padding: 1.5rem 1rem; color: var(--text-muted); font-size: 1rem; }
 
-@keyframes wsReveal {
-  from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: none; }
+/* ── A section, filling the screen ────────────────────────────────────────── */
+
+.sl-stage { min-height: 100vh; }
+.sl-pane[hidden] { display: none; }
+
+/* The only chrome: what you are looking at, and the way out. */
+.sl-tag {
+  position: fixed;
+  top: 0.9rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-float, 55);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  box-shadow: 0 10px 30px -22px rgba(0,0,0,0.9);
+}
+.sl-tag b { font-weight: 600; color: var(--text-primary); }
+.sl-tag button {
+  padding: 0.18rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.sl-tag button:hover { color: var(--text-primary); border-color: var(--border-hover); }
+
+/* ── The overlay: summoned over a section without leaving it ──────────────── */
+
+.sl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 110);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(4rem, 14vh, 10rem) 1.25rem 2rem;
+  background: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+  backdrop-filter: blur(18px);
+  animation: slFade 180ms ease both;
+}
+@keyframes slFade { from { opacity: 0; } to { opacity: 1; } }
+
+.sl-overlay .sl-caret-line { max-width: min(44rem, 92vw); }
+.sl-overlay .sl-typed { font-size: clamp(1.6rem, 4.5vw, 2.75rem); }
+.sl-overlay .sl-caret { height: clamp(1.6rem, 4vw, 2.3rem); }
+
+/* ── The hint, the only thing that is always there ────────────────────────── */
+
+.sl-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 1.1rem;
+  transform: translateX(-50%);
+  z-index: var(--z-float, 55);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.sl-hint kbd {
+  padding: 0.08rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 0.72rem;
+}
+
+/* An input must be reachable for typing to work, but it is never the point. */
+.sl-input {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ws-item, .ws-chev, .ws-ico, .ws-filter, .ws-ghost { transition: none; }
-  .ws-item.is-closed:hover { transform: none; }
-  .ws-item.is-open .ws-body { animation: none; }
-}
-
-@media (max-width: 640px) {
-  .ws-flow { grid-template-columns: 1fr; }
-  .ws-head { align-items: stretch; }
-  .ws-tools { width: 100%; }
-  .ws-filter { min-width: 0; flex: 1; }
+  .sl-caret { animation: none; }
+  .sl-overlay { animation: none; }
 }
