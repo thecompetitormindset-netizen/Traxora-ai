@@ -131,6 +131,18 @@ export function padCik(cik: string | number): string {
   return digits.padStart(10, "0");
 }
 
+/**
+ * The filename EDGAR's JSON endpoints use: the padded CIK with a "CIK" prefix.
+ *
+ * Both endpoints 404 without the prefix, and a 404 from a reachable host reads
+ * like a company that does not exist rather than a URL built wrong. This is a
+ * function rather than a string written twice because it WAS written twice,
+ * and the prefix was left off both times.
+ */
+export function cikFile(cik: string | number): string {
+  return `CIK${padCik(cik)}`;
+}
+
 // ── The ticker → CIK map ────────────────────────────────────────────────────
 
 export type TickerEntry = { cik: string; ticker: string; title: string };
@@ -190,9 +202,8 @@ export type Submissions = {
 };
 
 export async function submissions(cik: string, deps: { fetch?: Fetcher; contact?: string } = {}): Promise<Submissions> {
-  const padded = padCik(cik);
   return edgarJson<Submissions>(
-    `https://data.sec.gov/submissions/${padded}.json`,
+    `https://data.sec.gov/submissions/${cikFile(cik)}.json`,
     b => typeof b === "object" && b !== null && "cik" in (b as object),
     deps,
   );
@@ -282,9 +293,8 @@ export type CompanyFacts = {
 };
 
 export async function companyFacts(cik: string, deps: { fetch?: Fetcher; contact?: string } = {}): Promise<CompanyFacts> {
-  const padded = padCik(cik);
   return edgarJson<CompanyFacts>(
-    `https://data.sec.gov/api/xbrl/companyfacts/${padded}.json`,
+    `https://data.sec.gov/api/xbrl/companyfacts/${cikFile(cik)}.json`,
     b => typeof b === "object" && b !== null && "facts" in (b as object),
     deps,
   );

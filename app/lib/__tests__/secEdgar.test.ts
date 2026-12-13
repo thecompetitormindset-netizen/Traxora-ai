@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   padCik, userAgent, edgarJson, EdgarError, tickerMap,
   filingsFrom, annualByYear, fiscalYears, sharesOutstanding, toCompany,
-  CONCEPTS, placeFrom, type CompanyFacts, type Submissions,
+  CONCEPTS, placeFrom, cikFile, companyFacts, submissions, type CompanyFacts, type Submissions,
 } from "../secEdgar";
 
 // A fetch that serves exactly what a test says EDGAR served.
@@ -486,5 +486,35 @@ describe("placeFrom", () => {
   it("is empty when no address was filed", () => {
     expect(placeFrom(undefined)).toEqual({ state: null, country: null });
     expect(placeFrom({})).toEqual({ state: null, country: null });
+  });
+});
+
+describe("the URLs EDGAR actually serves", () => {
+  // This is the bug that got through: both endpoints were built from the
+  // padded CIK alone and 404'd. A 404 from a reachable host reads like a
+  // company that does not exist, not like a URL built wrong — so it survived
+  // every offline test and only showed up once EDGAR could be reached.
+  const served: string[] = [];
+  const spy = (async (url: string) => {
+    served.push(url);
+    return { ok: true, status: 200, text: async () => '{"cik":"320193","facts":{}}' };
+  }) as unknown as typeof fetch;
+
+  it("asks for submissions with the CIK prefix", async () => {
+    served.length = 0;
+    await submissions("320193", { fetch: spy });
+    expect(served[0]).toBe("https://data.sec.gov/submissions/CIK0000320193.json");
+  });
+
+  it("asks for company facts with the CIK prefix", async () => {
+    served.length = 0;
+    await companyFacts("320193", { fetch: spy });
+    expect(served[0]).toBe("https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json");
+  });
+
+  it("builds the filename from any form of the id", () => {
+    expect(cikFile(320193)).toBe("CIK0000320193");
+    expect(cikFile("0000320193")).toBe("CIK0000320193");
+    expect(cikFile("CIK0000320193")).toBe("CIK0000320193");
   });
 });
