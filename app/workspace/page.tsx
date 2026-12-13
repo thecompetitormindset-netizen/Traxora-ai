@@ -1,40 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PaywallGuard from "@/app/components/PaywallGuard";
 import Topbar from "../components/Topbar";
 import { EmbeddedProvider } from "../components/EmbeddedSection";
-import { GROUPS, ALL_SECTIONS, type SectionId } from "./sections";
+import { GROUPS, ALL_SECTIONS, type Section, type SectionId } from "./sections";
+import { SECTION_ICON, Chevron } from "./icons";
 
 // One screen that does everything.
 //
-// No rail, no tabs, no groups to pick between. Every section of the app is a
-// block on this page, in order, and opening one opens it where it sits. There
-// is nowhere to navigate to because there is nowhere else.
+// No rail, no tabs, nothing to navigate to. Every section of the app is here;
+// opening one opens it where it sits and the address bar never changes.
 //
-// ── Why it is built this way ─────────────────────────────────────────────────
+// ── The shape of the screen ──────────────────────────────────────────────────
 //
-// Each block is the SAME component that serves its own route. Nothing was
-// forked or reimplemented: /dashboard and the Overview block are one file, so
-// a fix to one is a fix to both and they cannot drift apart. A page draws its
-// own rail and top bar when it is a page; here it is told it is a panel and
-// draws neither.
+// Everything lives in one wrapping flex row. A closed section is a tile, so
+// several sit side by side and most of the app is visible at a glance; an open
+// one takes the full width, which pushes it onto its own line and lets the
+// tiles around it regroup. Order is preserved either way, and — the reason it
+// is built this way rather than as two lists — every section keeps ONE place
+// in the DOM whether it is open or closed. Moving a panel between containers
+// would remount it, and remounting is exactly how you lose the half-typed
+// order this screen promises to keep.
 //
-// Blocks are built when first opened, and kept after that. Building all
-// twenty-three at once would fire every request in the app before the screen
-// could be used at all — the heaviest pages here each load market data on
-// mount. Tearing one down on collapse would be worse: a half-typed order, a
-// chosen symbol and a scroll position would be thrown away every time
-// something was folded up. So a block you have opened stays built, and folding
-// it away and back costs nothing.
+// A filter sits at the top. With twenty-three sections, typing three letters
+// beats any menu, and it is one box rather than another layer of navigation.
 //
-// Which blocks are open is remembered, so the screen you arranged is the
-// screen you come back to.
+// ── Why blocks are built lazily and never torn down ──────────────────────────
+//
+// Each block is the SAME component that serves its own route — /dashboard and
+// the Overview block are one file, so a fix to one is a fix to both. Building
+// all twenty-three at once would fire every request in the app before any of
+// it could be used, so a block is built when first opened. Closing one hides
+// it rather than destroying it, so a chosen symbol and a scroll position are
+// still there when it opens again.
 
-// Imported directly rather than through next/dynamic. These are App Router
-// page modules, and dynamic-importing one asks the client bundler for a chunk
-// it never emitted: the request 500s and the whole screen fails to hydrate.
-// Static imports resolve through the normal module graph.
 import P_overview from "../dashboard/page";
 import P_signals from "../analysis/page";
 import P_options from "../options/page";
@@ -59,47 +59,28 @@ import P_alerts from "../notifications/page";
 import P_guide from "../guide/page";
 import P_settings from "../settings/page";
 
+// Imported directly rather than through next/dynamic: these are App Router
+// page modules, and dynamic-importing one asks the client bundler for a chunk
+// it never emitted, which 500s and stops the whole screen hydrating.
 const PANELS: Record<SectionId, React.ComponentType> = {
-  overview:     P_overview,
-  signals:      P_signals,
-  options:      P_options,
-  practice:     P_practice,
-  journal:      P_journal,
-  markets:      P_markets,
-  stocks:       P_stocks,
-  futures:      P_futures,
-  sports:       P_sports,
-  earnings:     P_earnings,
-  listings:     P_listings,
-  news:         P_news,
-  mood:         P_mood,
-  companies:    P_companies,
-  value:        P_value,
-  compare:      P_compare,
-  results:      P_results,
-  history:      P_history,
-  intelligence: P_intelligence,
-  ask:          P_ask,
-  alerts:       P_alerts,
-  guide:        P_guide,
-  settings:     P_settings,
+  overview: P_overview, signals: P_signals, options: P_options, practice: P_practice,
+  journal: P_journal, markets: P_markets, stocks: P_stocks, futures: P_futures,
+  sports: P_sports, earnings: P_earnings, listings: P_listings, news: P_news,
+  mood: P_mood, companies: P_companies, value: P_value, compare: P_compare,
+  results: P_results, history: P_history, intelligence: P_intelligence, ask: P_ask,
+  alerts: P_alerts, guide: P_guide, settings: P_settings,
 };
 
-/**
- * What is open when you have never been here before.
- *
- * Only the first one. Every other block is a heading you can see and open, and
- * opening all of them on arrival would mean waiting for the whole app to load
- * before using any of it.
- */
+/** Open on a first visit: one section, so the screen is usable immediately. */
 const DEFAULT_OPEN: SectionId[] = ["overview"];
-
 const STORAGE_KEY = "traxora_workspace_open";
 
 export default function WorkspacePage() {
   const [open, setOpen] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
-  // Everything ever opened, which stays built so reopening is instant.
+  // Everything ever opened. Kept built so reopening is instant and unchanged.
   const [built, setBuilt] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
+  const [query, setQuery] = useState("");
+  const filterRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -128,6 +109,19 @@ export default function WorkspacePage() {
     return () => document.body.classList.remove("no-rail");
   }, []);
 
+  // "/" jumps to the filter, the way it does in every tool that has one.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        || (el instanceof HTMLElement && el.isContentEditable);
+      if (e.key === "/" && !typing) { e.preventDefault(); filterRef.current?.focus(); }
+      if (e.key === "Escape" && el === filterRef.current) { setQuery(""); filterRef.current?.blur(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const remember = useCallback((ids: Set<SectionId>) => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...ids])); } catch { /* nothing to do */ }
   }, []);
@@ -143,105 +137,112 @@ export default function WorkspacePage() {
   }, [remember]);
 
   const setAll = useCallback((wantOpen: boolean) => {
-    if (!wantOpen) {
-      const none = new Set<SectionId>();
-      setOpen(none);
-      remember(none);
-      return;
-    }
-    const all = new Set(ALL_SECTIONS.map(s => s.id));
-    setOpen(all);
-    setBuilt(all);
-    remember(all);
+    const next = wantOpen ? new Set(ALL_SECTIONS.map(s => s.id)) : new Set<SectionId>();
+    setOpen(next);
+    if (wantOpen) setBuilt(next);
+    remember(next);
   }, [remember]);
+
+  const matches = useCallback((s: Section) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return s.label.toLowerCase().includes(q) || s.blurb.toLowerCase().includes(q);
+  }, [query]);
+
+  const found = useMemo(() => ALL_SECTIONS.filter(matches).length, [matches]);
+  const openCount = open.size;
 
   return (
     <PaywallGuard>
-      {/* No rail. The page is the whole app, and there is nothing to navigate
-          to, so there is nothing to navigate with. */}
-      <div className="app-ambient min-h-screen p-4 sm:p-6 xl:p-8 !pb-36">
+      <div className="ws-root">
         <Topbar />
 
-        <div className="mx-auto w-full max-w-[1600px]">
-          <div className="mt-4 mb-2 flex items-center justify-end gap-2 text-sm">
-            <button
-              onClick={() => setAll(true)}
-              className="rounded-lg px-3 py-1.5 transition"
-              style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
-            >
-              Open everything
-            </button>
-            <button
-              onClick={() => setAll(false)}
-              className="rounded-lg px-3 py-1.5 transition"
-              style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
-            >
-              Fold it all away
-            </button>
-          </div>
+        <div className="ws-wrap">
+          <header className="ws-head">
+            <div>
+              <h1 className="ws-title">Everything, here</h1>
+              <p className="ws-sub">
+                Every part of Traxora on one screen. Open what you need — it opens right here.
+              </p>
+            </div>
 
-          <div className="workspace-panels space-y-2">
-            {GROUPS.map(group => (
-              <section key={group.id} aria-label={group.label}>
-                {/* A caption, not a control. It tells you where you are on the
-                    page; it is not another thing to click through. */}
-                <h2
-                  className="mt-6 mb-2 px-1 text-xs font-semibold uppercase tracking-[0.12em]"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {group.label}
-                </h2>
+            <div className="ws-tools">
+              <div className="ws-filter">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+                     fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                  <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" />
+                </svg>
+                <input
+                  ref={filterRef}
+                  value={query}
+                  onChange={e => setQuery(e.target.value)}
+                  placeholder="Find a section…"
+                  aria-label="Find a section"
+                  spellCheck={false}
+                />
+                <kbd aria-hidden="true">/</kbd>
+              </div>
+              <button onClick={() => setAll(openCount === 0)} className="ws-ghost">
+                {openCount === 0 ? "Open all" : "Close all"}
+              </button>
+            </div>
+          </header>
 
-                {group.sections.map(s => {
-                  const isOpen = open.has(s.id);
-                  const Panel = PANELS[s.id];
-                  return (
-                    <div
-                      key={s.id}
-                      className="mb-2 overflow-hidden rounded-xl"
-                      style={{ border: "1px solid var(--mx-line, rgba(127,127,127,0.18))" }}
-                    >
-                      <button
-                        onClick={() => toggle(s.id)}
-                        aria-expanded={isOpen}
-                        aria-controls={`block-${s.id}`}
-                        className="flex w-full items-center gap-3 px-4 py-3 text-left transition"
-                        style={{ background: isOpen ? "var(--nav-active-bg)" : "transparent" }}
+          {query.trim() && (
+            <p className="ws-count" role="status">
+              {found === 0
+                ? `Nothing matches “${query.trim()}”.`
+                : `${found} section${found === 1 ? " matches" : "s match"} “${query.trim()}”.`}
+            </p>
+          )}
+
+          {/* One wrapping row. A closed section is a tile and sits beside its
+              neighbours; an open one is full width and takes its own line. Both
+              are the same element, so nothing is ever remounted. */}
+          <div className="workspace-panels ws-flow">
+            {GROUPS.map(group => {
+              const anyVisible = group.sections.some(matches);
+              return (
+                <div key={group.id} className="ws-contents" role="group" aria-label={group.label}>
+                  <h2 className="ws-group-label" hidden={!anyVisible}><span>{group.label}</span></h2>
+
+                  {group.sections.map(s => {
+                    const isOpen = open.has(s.id);
+                    const Panel = PANELS[s.id];
+                    return (
+                      <section
+                        key={s.id}
+                        className={`ws-item ${isOpen ? "is-open" : "is-closed"}`}
+                        hidden={!matches(s)}
+                        aria-label={s.label}
                       >
-                        <span
-                          aria-hidden="true"
-                          className="shrink-0 text-xs transition-transform"
-                          style={{
-                            color: "var(--text-secondary)",
-                            transform: isOpen ? "rotate(90deg)" : "none",
-                          }}
+                        <button
+                          onClick={() => toggle(s.id)}
+                          aria-expanded={isOpen}
+                          aria-controls={`block-${s.id}`}
+                          className="ws-head-btn"
                         >
-                          ▶
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-semibold" style={isOpen ? { color: "var(--accent)" } : undefined}>
-                            {s.label}
+                          <span className="ws-ico">{SECTION_ICON[s.id]}</span>
+                          <span className="ws-text">
+                            <span className="ws-name">{s.label}</span>
+                            <span className="ws-blurb">{s.blurb}</span>
                           </span>
-                          <span className="block text-sm" style={{ color: "var(--text-secondary)" }}>
-                            {s.blurb}
-                          </span>
-                        </span>
-                      </button>
+                          <span className="ws-chev"><Chevron open={isOpen} /></span>
+                        </button>
 
-                      {/* Built on first open and kept afterwards, so folding
-                          away never costs you what you had typed or chosen. */}
-                      {built.has(s.id) && (
-                        <div id={`block-${s.id}`} hidden={!isOpen} className="px-2 pb-4 sm:px-4">
-                          <EmbeddedProvider>
-                            <Panel />
-                          </EmbeddedProvider>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </section>
-            ))}
+                        {built.has(s.id) && (
+                          <div id={`block-${s.id}`} className="ws-body" hidden={!isOpen}>
+                            <EmbeddedProvider>
+                              <Panel />
+                            </EmbeddedProvider>
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

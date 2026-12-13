@@ -2767,3 +2767,286 @@ body::before {
 .workspace-panels .chat-main-height {
   height: min(70svh, 44rem);
 }
+
+/* ══ THE ONE SCREEN ═══════════════════════════════════════════════════════════
+   Every colour here comes from a theme token, so the screen is correct in the
+   dark, light, clean and ember themes rather than tuned for the one it was
+   designed in. Nothing is hardcoded except the geometry. */
+
+.ws-root {
+  min-height: 100vh;
+  background:
+    radial-gradient(90rem 40rem at 15% -10%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+    radial-gradient(70rem 36rem at 95% 0%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 55%),
+    var(--bg-canvas);
+}
+
+.ws-wrap {
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 0 clamp(1rem, 3vw, 2.5rem) 8rem;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────── */
+
+.ws-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: clamp(1.75rem, 4vw, 3rem) 0 1.5rem;
+}
+
+.ws-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  background: linear-gradient(135deg,
+    var(--text-primary) 0%,
+    color-mix(in srgb, var(--text-primary) 70%, var(--accent)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ws-sub {
+  margin: 0.5rem 0 0;
+  max-width: 48ch;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ws-tools { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+.ws-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: min(22rem, 70vw);
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.ws-filter:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ws-filter input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.925rem;
+  color: var(--text-primary);
+}
+.ws-filter input::placeholder { color: var(--text-muted); }
+.ws-filter kbd {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-family: inherit;
+  color: var(--text-muted);
+}
+
+.ws-ghost {
+  padding: 0.62rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+.ws-ghost:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+  background: var(--bg-elevated);
+}
+
+.ws-count {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+/* ── The flow: tiles that wrap, open sections that break the line ─────────── */
+
+/* A grid rather than a wrapping flex row, so every tile is the same width and
+   rows stay even — with flex, the leftovers on a part-filled row grow to fill
+   it and a group ending in one section gets a single enormous tile. An open
+   section spans every column, which puts it on its own line without needing a
+   separate container to live in. */
+.ws-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+/* The group wrapper must not become a flex item itself, or the tiles inside it
+   could not sit beside tiles from the next group's row. `display: contents`
+   keeps the grouping in the markup for screen readers and lets the children
+   lay out as if it were not there. */
+.ws-contents { display: contents; }
+
+.ws-group-label {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 1.75rem 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ws-group-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--border), transparent);
+}
+.ws-group-label[hidden] { display: none; }
+
+.ws-item {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  overflow: hidden;
+  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+}
+.ws-item[hidden] { display: none; }
+
+/* Closed: a tile, one grid cell wide. */
+.ws-item.is-closed { grid-column: span 1; }
+.ws-item.is-closed:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 10px 28px -16px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.ws-item.is-closed:hover .ws-ico {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.ws-item.is-closed:hover .ws-chev { transform: translateX(2px); opacity: 1; }
+
+/* Open: its own line, the full width, and lifted off the page. */
+.ws-item.is-open {
+  grid-column: 1 / -1;
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  box-shadow: 0 24px 60px -40px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.ws-head-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 1rem 1.1rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.ws-item.is-open .ws-head-btn {
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--accent) 7%, transparent), transparent);
+}
+.ws-head-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+  border-radius: 18px;
+}
+
+.ws-ico {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  transition: color 200ms ease, background 200ms ease;
+}
+.ws-item.is-open .ws-ico {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.ws-text { min-width: 0; flex: 1; }
+.ws-name {
+  display: block;
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+/* Open, the header is a control strip, not a title: the panel below brings
+   its own heading, and two of the same word a hundred pixels apart reads as a
+   mistake. Quiet the name and drop the blurb the panel is about to explain. */
+.ws-item.is-open .ws-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+.ws-item.is-open .ws-blurb { display: none; }
+.ws-item.is-open .ws-head-btn { padding: 0.7rem 1.1rem; }
+.ws-item.is-open .ws-ico { width: 2rem; height: 2rem; border-radius: 10px; }
+.ws-blurb {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.83rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.ws-chev {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  opacity: 0.7;
+  transition: transform 200ms ease, opacity 200ms ease, color 200ms ease;
+}
+.ws-item.is-open .ws-chev { color: var(--accent); opacity: 1; }
+
+.ws-body { padding: 0.5rem 1rem 1.25rem; }
+.ws-body[hidden] { display: none; }
+.ws-item.is-open .ws-body { animation: wsReveal 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes wsReveal {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-item, .ws-chev, .ws-ico, .ws-filter, .ws-ghost { transition: none; }
+  .ws-item.is-closed:hover { transform: none; }
+  .ws-item.is-open .ws-body { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .ws-flow { grid-template-columns: 1fr; }
+  .ws-head { align-items: stretch; }
+  .ws-tools { width: 100%; }
+  .ws-filter { min-width: 0; flex: 1; }
+}
