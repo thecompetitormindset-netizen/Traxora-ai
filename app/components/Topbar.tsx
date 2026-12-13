@@ -6,6 +6,7 @@ import Link from "next/link";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { THEME_KEY } from "../lib/theme";
 import ThemeToggle from "./ThemeToggle";
+import { useEmbedded } from "./EmbeddedSection";
 import { useRouter } from "next/navigation";
 import { setCurrentUser, scopedKey } from "../lib/userState";
 import { signalBadgeCls } from "../lib/signalBadge";
@@ -115,7 +116,7 @@ type TopbarProps = {
   onSearch?: (symbol: string) => void;
 };
 
-export default function Topbar({ onSearch }: TopbarProps) {
+function TopbarInner({ onSearch }: TopbarProps) {
   const { data: session } = useSession();
   const router = useRouter();
 
@@ -552,4 +553,10 @@ export default function Topbar({ onSearch }: TopbarProps) {
     <IndicesBar session={session} />
     </div>
   );
+}
+
+/** The top bar, unless this page is a panel inside the unified workspace. */
+export default function Topbar({ onSearch }: TopbarProps) {
+  if (useEmbedded()) return null;
+  return <TopbarInner onSearch={onSearch} />;
 }

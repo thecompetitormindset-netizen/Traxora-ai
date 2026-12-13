@@ -2713,3 +2713,36 @@ body::before {
 /* Signal pulse rings */
 .signal-ring-buy  { animation: none !important; box-shadow: none !important; }
 .signal-ring-sell { animation: none !important; box-shadow: none !important; }
+
+/* ── Pages rendered as panels inside the workspace ──────────────────────────
+   Each app page is built to BE the screen: a full-height flex shell wrapping a
+   main element with its own page padding and ambient background. That is right
+   for a page and wrong for a panel, where the workspace has already drawn all
+   of it once. Rather than fork twenty pages into page-and-content pairs, the
+   shell is collapsed here — the pages stay exactly as they are and keep
+   working as pages. */
+.workspace-panels .flex.min-h-screen {
+  display: block;
+  min-height: 0;
+}
+.workspace-panels main {
+  padding: 0 !important;
+  min-height: 0;
+  flex: none;
+}
+/* The ambient wash is already on the workspace's own main; a second copy per
+   panel stacks and darkens. */
+.workspace-panels main.app-ambient::before,
+.workspace-panels main.app-ambient::after {
+  display: none;
+}
+/* The enter animation belongs to arriving at a page, not to revealing a panel
+   that was already loaded. */
+.workspace-panels .page-enter {
+  animation: none;
+}
+/* A panel's own max-width centring fights the workspace's. Let the workspace
+   own the measure. */
+.workspace-panels main > div[class*="max-w-"] {
+  max-width: none;
+}

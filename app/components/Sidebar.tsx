@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { haptic } from "../lib/haptics";
 import ThemeToggle from "./ThemeToggle";
+import { useEmbedded } from "./EmbeddedSection";
 
 // ── Navigation model ──────────────────────────────────────────────────────────
 // One list drives the desktop rail, the mobile tab bar and the mobile sheets,
@@ -17,6 +18,9 @@ type NavGroup = { id: "workspace" | "markets" | "tools" | "account"; label: stri
 const GROUPS: NavGroup[] = [
   {
     id: "workspace", label: "Workspace", items: [
+      // Every section on one screen. First, because it is meant to be the way
+      // the app is used rather than an extra place to visit.
+      { name: "All in one",      href: "/workspace" },
       { name: "Overview",        href: "/dashboard" },
       { name: "Options",         href: "/options" },
       { name: "Signals",         href: "/analysis" },
@@ -34,6 +38,7 @@ const GROUPS: NavGroup[] = [
       { name: "News",          href: "/news" },
       { name: "Market mood",   href: "/market-sentiment" },
       { name: "Top companies", href: "/top-companies" },
+      { name: "Undervalued",   href: "/value" },
     ],
   },
   {
@@ -117,7 +122,7 @@ function NavRow({ item, active, onNavigate }: { item: NavItem; active: boolean; 
 
 type SheetId = "markets" | "more" | null;
 
-export default function Sidebar() {
+function SidebarInner() {
   const pathname = usePathname() ?? "";
   const [search, setSearch] = useState("");
   const [sheet, setSheet] = useState<SheetId>(null);
@@ -199,19 +204,38 @@ export default function Sidebar() {
   const anyActive = (g: NavGroup) => g.items.some(active);
   const ws = group("workspace");
 
+  /**
+   * Find a workspace item by where it goes.
+   *
+   * These used to be positional — ws.items[0], ws.items[1] — which meant that
+   * adding an item to the top of the rail silently retargeted every tab in the
+   * mobile bar. Looking them up by href makes the list safe to reorder.
+   */
+  const wsItem = (href: string): NavItem =>
+    ws.items.find(i => i.href === href) ?? { name: href, href };
+
   const TABS = [
-    { id: "overview", label: "Overview", icon: TabIcon.overview, href: "/dashboard", on: active(ws.items[0]) },
-    { id: "options",  label: "Options",  icon: TabIcon.options,  href: "/options",   on: active(ws.items[1]) },
+    // The unified workspace leads, because it is meant to be how the app is
+    // used. Nothing is lost by it taking Overview's slot: Overview is the
+    // panel the workspace opens on.
+    { id: "all",      label: "All in one", icon: TabIcon.overview, href: "/workspace", on: active(wsItem("/workspace")) },
+    { id: "options",  label: "Options",  icon: TabIcon.options,  href: "/options",   on: active(wsItem("/options")) },
     { id: "markets",  label: "Markets",  icon: TabIcon.markets,  sheet: "markets" as const, on: anyActive(group("markets")) || sheet === "markets" },
-    { id: "practice", label: "Practice", icon: TabIcon.journal,  href: "/paper",     on: active(ws.items[3]) },
+    { id: "practice", label: "Practice", icon: TabIcon.journal,  href: "/paper",     on: active(wsItem("/paper")) },
     { id: "more",     label: "More",     icon: TabIcon.more,     sheet: "more" as const,
-      on: sheet === "more" || anyActive(group("tools")) || anyActive(group("account")) || active(ws.items[2]) },
+      on: sheet === "more" || anyActive(group("tools")) || anyActive(group("account"))
+          || active(wsItem("/analysis")) || active(wsItem("/dashboard")) },
   ];
 
   const sheetGroups: NavGroup[] = sheet === "markets"
     ? [group("markets")]
     : sheet === "more"
-      ? [{ id: "workspace", label: "Workspace", items: ws.items.slice(2, 3) }, group("tools"), group("account")]
+      ? [
+          // The workspace items the bar has no slot for.
+          { id: "workspace", label: "Workspace", items: [wsItem("/dashboard"), wsItem("/analysis")] },
+          group("tools"),
+          group("account"),
+        ]
       : [];
 
   return (
@@ -308,4 +332,17 @@ export default function Sidebar() {
       </div>
     </>
   );
+}
+
+/**
+ * The rail, unless this page is a panel inside the unified workspace.
+ *
+ * The workspace draws one set of chrome around every panel it holds, so a
+ * panel that drew its own would stack twenty rails on one screen. The check
+ * lives in a wrapper rather than inside the component because the component
+ * calls hooks, and hooks cannot be skipped.
+ */
+export default function Sidebar() {
+  if (useEmbedded()) return null;
+  return <SidebarInner />;
 }
