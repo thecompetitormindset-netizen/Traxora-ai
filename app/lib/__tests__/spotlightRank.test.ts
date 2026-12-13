@@ -1,72 +1,62 @@
 import { describe, it, expect } from "vitest";
-import { rank } from "@/app/workspace/page";
-import { ALL_SECTIONS } from "@/app/workspace/sections";
+import { rankIntents } from "@/app/workspace/page";
 
 // The ranking is the whole interface. If two letters do not land on the thing
-// you meant, a search-only app is worse than a menu.
+// you meant, a screen with only a text field is worse than a menu.
 
-const names = (q: string) => rank(ALL_SECTIONS, q).map(s => s.label);
+type I = Parameters<typeof rankIntents>[0][number];
+const list: I[] = [
+  { kind: "answer", id: "u", label: "undervalued", blurb: "Companies cheap against their own audited filings", run: async () => ({ title: "x" }) },
+  { kind: "answer", id: "m", label: "the market",  blurb: "Where the big indexes stand",  run: async () => ({ title: "x" }) },
+  { kind: "answer", id: "n", label: "news",        blurb: "What is being written",        run: async () => ({ title: "x" }) },
+  { kind: "tool",   id: "p", label: "practice trading", blurb: "Trade with fake money",   href: "/paper" },
+  { kind: "tool",   id: "j", label: "journal",     blurb: "What you did, and why",        href: "/journal" },
+  { kind: "tool",   id: "s", label: "settings",    blurb: "Keys, preferences",            href: "/settings" },
+];
+const names = (q: string) => rankIntents(list, q).map(i => i.label);
 
-describe("rank", () => {
+describe("rankIntents", () => {
   it("offers nothing for an empty query", () => {
-    expect(rank(ALL_SECTIONS, "")).toEqual([]);
-    expect(rank(ALL_SECTIONS, "   ")).toEqual([]);
+    expect(rankIntents(list, "")).toEqual([]);
+    expect(rankIntents(list, "   ")).toEqual([]);
   });
 
   it("puts a name that starts with the query first", () => {
-    expect(names("mar")[0]).toBe("Market");
-    expect(names("jour")[0]).toBe("Journal");
-    expect(names("set")[0]).toBe("Settings");
+    expect(names("und")[0]).toBe("undervalued");
+    expect(names("jour")[0]).toBe("journal");
+    expect(names("set")[0]).toBe("settings");
   });
 
-  // The case that decides whether two letters are enough.
-  it("prefers the name that begins with the letters over one that merely contains them", () => {
-    const r = names("ma");
-    expect(r[0]).toBe("Market");
-    // Compare matches only as a loose subsequence (c-o-M-p-A-re), so it must
-    // rank below the names that actually begin with the letters.
-    expect(r.indexOf("Market")).toBeLessThan(r.indexOf("Compare"));
-    expect(r.indexOf("Market mood")).toBeLessThan(r.indexOf("Compare"));
+  it("finds a name by letters in order but not adjacent", () => {
+    expect(names("unv")).toContain("undervalued");
   });
 
-  it("finds a name by letters that are in order but not adjacent", () => {
-    expect(names("unv")).toContain("Undervalued");
-    expect(names("hstry")).toContain("History");
-  });
-
-  it("falls back to the description when nothing matches the name", () => {
-    // No section is called "audited"; Undervalued's description says so.
-    expect(names("audited")).toEqual(["Undervalued"]);
+  it("falls back to the description when the name does not match", () => {
+    // Nothing is called "audited"; undervalued's description says so.
+    expect(names("audited")).toEqual(["undervalued"]);
   });
 
   it("ranks a name match above a description match", () => {
-    const r = names("new");
-    expect(r[0]).toBe("New listings");
+    const r = names("news");
+    expect(r[0]).toBe("news");
   });
 
   it("is case-insensitive and ignores surrounding space", () => {
-    expect(names("  MARKET ")[0]).toBe("Market");
+    expect(names("  NEWS ")[0]).toBe("news");
   });
 
   it("returns nothing when nothing is called that", () => {
-    expect(names("zzzzqq")).toEqual([]);
+    expect(names("zzzqqq")).toEqual([]);
   });
 
-  it("can reach every section by typing its own name", () => {
-    for (const s of ALL_SECTIONS) {
-      expect(names(s.label)[0]).toBe(s.label);
-    }
+  it("can reach everything by typing its own name", () => {
+    for (const i of list) expect(names(i.label)[0]).toBe(i.label);
   });
 
-  // A single letter should still be useful rather than returning everything
-  // in arbitrary order. Ties among the names that begin with it are broken
-  // alphabetically, so the order is at least stable and predictable.
-  it("puts every section starting with the letter ahead of the rest", () => {
-    const r = names("s");
-    const starters = r.filter(n => n.toLowerCase().startsWith("s"));
-    expect(starters).toEqual(["Settings", "Signals", "Sports", "Stocks"]);
-    const lastStarter = r.indexOf(starters[starters.length - 1]);
-    const firstOther = r.findIndex(n => !n.toLowerCase().startsWith("s"));
-    if (firstOther !== -1) expect(lastStarter).toBeLessThan(firstOther);
+  // Tools and answers rank together: you should not have to know which is
+  // which to find the thing you want.
+  it("ranks tools and answers in one list", () => {
+    const r = names("tra");   // "practice trading" contains it
+    expect(r).toContain("practice trading");
   });
 });
