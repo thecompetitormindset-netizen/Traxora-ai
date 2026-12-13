@@ -1,42 +1,54 @@
-# What SEC EDGAR actually returns, before anything is written against it.
+# Can the deployment read SEC EDGAR, and does the parser read it correctly?
 #
-# The value screener needs audited company financials, and EDGAR is the one
-# free, authoritative, keyless source for them: every figure in it comes from a
-# filed 10-K or 10-Q, not from a data vendor's summary.
+# This workflow used to ask EDGAR directly. It cannot: SEC rate-limits by IP,
+# and a GitHub runner's shared AWS egress is over the threshold before this
+# project sends a single request. Every form of User-Agent came back HTTP 403,
+# "Request Rate Threshold Exceeded" — so a runner's answer says nothing about
+# whether the feature works.
 #
-# This exists because of the ESPN lesson. Parsers written from memory of an
-# API's shape cost four rounds of fixes and shipped two broken pages. The
-# sandbox cannot reach sec.gov, a GitHub runner can, so the shapes get checked
-# BEFORE the code is written rather than after someone finds it empty.
+# The network that matters is the deployment's, because that is where the
+# screen will run. This sandbox cannot reach the deployment and the runner
+# cannot reach SEC, but the runner CAN reach the deployment — so the runner
+# asks the deployment, and the deployment asks SEC.
 #
-# Two endpoints matter and they do different jobs:
+#   runner ──can──> deployment ──?──> SEC
+#   runner ──cannot──────────────────> SEC
 #
-#   frames       — one concept across EVERY filer for one period. A few
-#                  requests screen the whole market.
-#   companyfacts — every figure a single company ever filed, every year. Far
-#                  too big to pull for thousands, exactly right for a shortlist.
-#
-# Read-only, no secret, nothing written anywhere.
+# /api/health/sec does the real work: it fetches, parses with the same code the
+# feature uses, and reports what it extracted rather than only what it fetched.
+# Reaching EDGAR is the easy half; reading it correctly is the half that goes
+# wrong quietly.
 
 name: Check SEC EDGAR response shape
 
 on:
   workflow_dispatch:
     inputs:
+      site:
+        description: "Deployment to ask"
+        required: true
+        default: "https://traxora-ai.vercel.app"
       ticker:
         description: "Ticker to inspect in detail"
         required: true
         default: "AAPL"
   # Also on a change to this file, so the shapes can be checked from a pull
-  # request. `workflow_dispatch` only works once a workflow is on the default
-  # branch, and the whole point is to learn the shapes BEFORE writing the
-  # parser — which means before the parser's branch merges.
+  # request: workflow_dispatch only works once a workflow is on the default
+  # branch, and the point is to learn what EDGAR sends BEFORE the parser
+  # merges. On a pull request it asks that PR's own preview deployment.
   pull_request:
     paths:
       - ".github/workflows/sec-shape.yml"
+      - "app/lib/secEdgar.ts"
+      - "app/api/health/sec/route.ts"
+
+permissions:
+  contents: read
+  deployments: read
+  statuses: read
 
 concurrency:
-  group: sec-shape
+  group: sec-shape-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,211 +56,140 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Ask EDGAR what it sends
+      - name: Ask the deployment what EDGAR sends
         env:
-          # `inputs` is empty on a pull_request run, so a default is needed.
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_SITE: ${{ inputs.site }}
           TICKER: ${{ inputs.ticker || 'AAPL' }}
-          # SEC asks callers to identify themselves with a contact address.
-          # It comes from a repository variable rather than this file so that
-          # no personal address is committed to a public repository. Unset is
-          # fine: the probe then reports which forms work without one.
-          SEC_CONTACT: ${{ vars.SEC_CONTACT }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -uo pipefail
 
-          # EDGAR's fair-access policy asks every caller to identify itself in
-          # the User-Agent, and refuses callers it considers undeclared — with
-          # a 200 and an HTML page, not an error status. A parser reading that
-          # page sees "no companies" rather than "we were turned away", which
-          # is the failure mode this whole probe exists to prevent.
-          #
-          # So the first thing to establish is which User-Agent form actually
-          # gets served. Nothing below is worth reading until one does.
-          CONTACT="${SEC_CONTACT:-}"
-          rm -f /tmp/working-ua
-
-          echo "═══════════ 0. which User-Agent does SEC serve? ═══════════"
-          probe_ua() {
-            local label="$1" ua="$2"
-            local body code
-            body=$(curl -sSL --max-time 45 -H "User-Agent: $ua" --compressed \
-                     -w '\n%{http_code}' "https://www.sec.gov/files/company_tickers.json" 2>/dev/null)
-            code=$(printf '%s' "$body" | tail -n1)
-            body=$(printf '%s' "$body" | sed '$d')
-            local bytes n
-            bytes=$(printf '%s' "$body" | wc -c | tr -d ' ')
-            n=$(printf '%s' "$body" | jq 'length' 2>/dev/null)
-            if [ -n "${n:-}" ] && [ "$n" != "null" ] && [ "$n" -gt 1000 ] 2>/dev/null; then
-              echo "  SERVED   $label — HTTP $code, $bytes bytes, $n companies"
-              printf '%s' "$ua" > /tmp/working-ua
-              return 0
-            fi
-            echo "  refused  $label — HTTP $code, $bytes bytes, not usable JSON"
-            echo "           what came back instead:"
-            printf '%s' "$body" | tr -s ' \n' ' ' | head -c 320 | sed 's/^/             /'
-            echo ""
-            return 1
-          }
-
-          # In increasing order of what SEC's policy asks for. The last two need
-          # a contact address, which comes from a repository variable so that
-          # nobody's personal address is hardcoded in a public file.
-          probe_ua "tool and repository only" \
-            "Traxora research probe (github.com/thecompetitormindset-netizen/Traxora-ai)" || true
-          probe_ua "a plain browser string" \
-            "Mozilla/5.0 (compatible; Traxora/1.0; +https://github.com/thecompetitormindset-netizen/Traxora-ai)" || true
-          if [ -n "$CONTACT" ]; then
-            probe_ua "name and contact, as the policy asks" "Traxora $CONTACT" || true
-            probe_ua "name, contact and URL" \
-              "Traxora/1.0 ($CONTACT; +https://github.com/thecompetitormindset-netizen/Traxora-ai)" || true
-          else
-            echo "  skipped  contact-address forms — no SEC_CONTACT repository variable is set"
-          fi
-
-          if [ ! -s /tmp/working-ua ]; then
-            echo ""
-            echo "::error::SEC served none of these User-Agent forms. Everything below would"
-            echo "::error::be parsed from a rejection page, so the probe stops here rather"
-            echo "::error::than printing shapes that are not really EDGAR's."
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::CRON_SECRET is not set in this repository's secrets."
+            echo "Settings -> Secrets and variables -> Actions -> New repository secret, named CRON_SECRET."
             exit 1
           fi
-          UA=$(cat /tmp/working-ua)
-          echo ""
-          echo "  using: $UA"
-          get() { curl -sSL --max-time 45 -H "User-Agent: $UA" --compressed "$1" 2>/dev/null; }
 
-          echo ""
-          echo "═══════════ 1. ticker → CIK map ═══════════"
-          map=$(get "https://www.sec.gov/files/company_tickers.json")
-          echo "  bytes: $(printf '%s' "$map" | wc -c | tr -d ' ')"
-          echo "  shape of one entry:"
-          printf '%s' "$map" | jq -c 'to_entries[0].value' 2>&1 | sed 's/^/    /'
-          echo "  total companies listed: $(printf '%s' "$map" | jq 'length' 2>/dev/null)"
-
-          cik=$(printf '%s' "$map" | jq -r --arg t "$TICKER" '
-            [to_entries[] | select(.value.ticker == $t)][0].value.cik_str // empty' 2>/dev/null)
-          [ -z "${cik:-}" ] && { echo "::error::$TICKER not found in the CIK map"; exit 1; }
-          padded=$(printf 'CIK%010d' "$cik")
-          echo "  $TICKER → $padded"
-
-          echo ""
-          echo "═══════════ 2. submissions (who and where they are) ═══════════"
-          sub=$(get "https://data.sec.gov/submissions/$padded.json")
-          printf '%s' "$sub" | jq -c '{
-            name, cik, sic, sicDescription, entityType, stateOfIncorporation,
-            tickers, exchanges, fiscalYearEnd,
-            businessAddress: .addresses.business,
-            topLevelKeys: (keys | length)
-          }' 2>&1 | sed 's/^/    /' | head -20
-
-          echo ""
-          echo "═══════════ 3. companyfacts (every figure, every year) ═══════════"
-          facts=$(get "https://data.sec.gov/api/xbrl/companyfacts/$padded.json")
-          echo "  bytes: $(printf '%s' "$facts" | wc -c | tr -d ' ')"
-          echo "  taxonomies: $(printf '%s' "$facts" | jq -rc '.facts | keys' 2>/dev/null)"
-          echo "  us-gaap concepts available: $(printf '%s' "$facts" | jq '.facts["us-gaap"] | length' 2>/dev/null)"
-
-          echo ""
-          echo "  are the concepts the screen needs present?"
-          for c in Assets Liabilities StockholdersEquity AssetsCurrent LiabilitiesCurrent \
-                   CashAndCashEquivalentsAtCarryingValue Revenues RevenueFromContractWithCustomerExcludingAssessedTax \
-                   NetIncomeLoss CommonStockSharesOutstanding EntityCommonStockSharesOutstanding \
-                   LongTermDebtNoncurrent OperatingIncomeLoss NetCashProvidedByUsedInOperatingActivities; do
-            n=$(printf '%s' "$facts" | jq --arg c "$c" '[.facts["us-gaap"][$c] // .facts["dei"][$c] // empty] | length' 2>/dev/null)
-            if [ "${n:-0}" = "0" ]; then echo "    absent  $c"; else echo "    present $c"; fi
-          done
-
-          echo ""
-          echo "  shape of ONE fact (us-gaap/Assets):"
-          printf '%s' "$facts" | jq -c '{
-            label: .facts["us-gaap"].Assets.label,
-            units: (.facts["us-gaap"].Assets.units | keys),
-            entryCount: (.facts["us-gaap"].Assets.units.USD | length),
-            firstEntry: .facts["us-gaap"].Assets.units.USD[0],
-            annualOnly: ([.facts["us-gaap"].Assets.units.USD[] | select(.form == "10-K" and .fp == "FY")] | length)
-          }' 2>&1 | sed 's/^/    /'
-
-          echo ""
-          echo "  annual Assets by fiscal year, as the screen would read them:"
-          printf '%s' "$facts" | jq -r '
-            [.facts["us-gaap"].Assets.units.USD[] | select(.form == "10-K")]
-            | group_by(.fy) | map({fy: .[0].fy, end: (max_by(.end).end), val: (max_by(.end).val)})
-            | sort_by(.fy) | reverse | .[0:12][]
-            | "    \(.fy)  \(.end)  \(.val)"' 2>&1 | head -14
-
-          echo ""
-          echo "═══════════ 4. frames (one concept, EVERY company) ═══════════"
-          # This is what makes a market-wide screen affordable: one request
-          # instead of one per company.
-          for period in CY2025Q2I CY2025Q1I CY2024Q4I; do
-            fr=$(get "https://data.sec.gov/api/xbrl/frames/us-gaap/Assets/USD/$period.json")
-            n=$(printf '%s' "$fr" | jq '.data | length' 2>/dev/null)
-            if [ -n "${n:-}" ] && [ "$n" != "null" ]; then
-              echo "  $period → $n companies"
-              echo "    one entry: $(printf '%s' "$fr" | jq -c '.data[0]' 2>/dev/null)"
-              break
-            else
-              echo "  $period → no data ($(printf '%s' "$fr" | jq -rc '.error // keys' 2>/dev/null | head -c 80))"
-            fi
-          done
-
-          echo ""
-          echo "═══════════ 5. the filings themselves (the audited documents) ═══════════"
-          # The screen should link the actual 10-K, not just the figures pulled
-          # out of it. A document URL is built from the accession number with
-          # its dashes stripped, plus the primary document's filename — so both
-          # the shape and the resulting URL need checking.
-          echo "  keys in filings.recent:"
-          printf '%s' "$sub" | jq -rc '.filings.recent | keys' 2>&1 | sed 's/^/    /'
-          echo "  older filings are paged in filings.files:"
-          printf '%s' "$sub" | jq -c '.filings.files[0] // "none"' 2>&1 | sed 's/^/    /'
-
-          echo ""
-          echo "  most recent annual reports (read as parallel arrays, which is"
-          echo "  how EDGAR returns them — index into every array at once):"
-          printf '%s' "$sub" | jq -r --arg cik "$cik" '
-            .filings.recent as $r
-            | [range(0; ($r.form | length))]
-            | map(select($r.form[.] == "10-K"))
-            | .[0:4][]
-            | "    \($r.reportDate[.])  \($r.form[.])  acc=\($r.accessionNumber[.])  doc=\($r.primaryDocument[.])  items=\($r.primaryDocDescription[.])"
-          ' 2>&1 | head -8
-
-          echo ""
-          echo "  and does the URL built from those parts actually resolve?"
-          built=$(printf '%s' "$sub" | jq -r --arg cik "$cik" '
-            .filings.recent as $r
-            | [range(0; ($r.form | length))]
-            | map(select($r.form[.] == "10-K"))
-            | .[0] as $i
-            | "https://www.sec.gov/Archives/edgar/data/\($cik)/\($r.accessionNumber[$i] | gsub("-"; ""))/\($r.primaryDocument[$i])"
-          ' 2>/dev/null)
-          echo "    $built"
-          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 45 -H "User-Agent: $UA" "$built" 2>/dev/null)
-          echo "    HTTP $code"
-
-          echo ""
-          echo "═══════════ 6. do other filers use the same concept names? ═══════════"
-          # This is the one that decides whether the screen works market-wide or
-          # only for Apple. A bank, an insurer and a retailer tag revenue and
-          # debt differently, and a parser written against one filer's vocabulary
-          # reads the others as having filed nothing.
-          for t in JPM BRK.B F PFE; do
-            c=$(printf '%s' "$map" | jq -r --arg t "$t" '
-              [to_entries[] | select(.value.ticker == $t)][0].value.cik_str // empty' 2>/dev/null)
-            if [ -z "${c:-}" ]; then echo "  $t → not in the CIK map"; continue; fi
-            p=$(printf 'CIK%010d' "$c")
-            f=$(get "https://data.sec.gov/api/xbrl/companyfacts/$p.json")
-            line="  $t ($p):"
-            for concept in Assets Liabilities StockholdersEquity AssetsCurrent \
-                           Revenues RevenueFromContractWithCustomerExcludingAssessedTax \
-                           NetIncomeLoss; do
-              n=$(printf '%s' "$f" | jq --arg c "$concept" '[.facts["us-gaap"][$c] // empty] | length' 2>/dev/null)
-              [ "${n:-0}" = "0" ] && line="$line  -$concept" || line="$line  +$concept"
+          # On a pull request, ask that PR's preview rather than production, so
+          # the code being reviewed is the code being probed. Vercel reports a
+          # preview to GitHub as a deployment status, which is where the URL
+          # comes from.
+          SITE="${INPUT_SITE:-}"
+          if [ -n "${HEAD_SHA:-}" ]; then
+            echo "Looking for a preview deployment of $HEAD_SHA..."
+            for attempt in $(seq 1 10); do
+              preview=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+                          --jq '[.[] | select(.state == "success")
+                                      | select(.target_url // "" | test("vercel\\.app"))]
+                                | .[0].target_url // empty' 2>/dev/null) || preview=""
+              if [ -z "$preview" ]; then
+                preview=$(gh api "repos/$REPO/deployments?sha=$HEAD_SHA" \
+                            --jq '[.[] | select(.environment | test("review|preview|Preview"; "i"))]
+                                  | .[0].id // empty' 2>/dev/null \
+                          | while read -r id; do
+                              [ -n "$id" ] && gh api "repos/$REPO/deployments/$id/statuses" \
+                                --jq '[.[] | select(.state == "success")] | .[0].environment_url // empty' 2>/dev/null
+                            done) || preview=""
+              fi
+              if [ -n "$preview" ]; then
+                SITE="$preview"
+                echo "  preview: $SITE"
+                break
+              fi
+              echo "  not ready yet (attempt $attempt of 10); waiting 30s"
+              sleep 30
             done
-            echo "$line"
-            sleep 1   # EDGAR asks for no more than 10 requests a second; this is far under.
-          done
+            if [ -z "$SITE" ]; then
+              echo "::warning::No preview deployment found for this commit."
+              echo "::warning::Falling back to production, which may not yet carry this branch's code."
+              SITE="https://traxora-ai.vercel.app"
+            fi
+          fi
+          SITE="${SITE%/}"
 
           echo ""
-          echo "Done. Everything above is a real response, not a guess at one."
+          echo "Asking $SITE about $TICKER"
+          echo ""
+
+          # The secret goes in a header, never the URL: a URL ends up in logs.
+          rc=0
+          body=$(curl -sS --max-time 120 \
+                   -H "Authorization: Bearer $CRON_SECRET" \
+                   -w '\n%{http_code}' \
+                   "$SITE/api/health/sec?ticker=$TICKER") || rc=$?
+
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Could not reach the deployment (curl exit $rc)."
+            echo "Exit 6 is a name that does not resolve and 7 is a refused connection —"
+            echo "both mean the site URL is wrong, not that the deployment is unwell."
+            exit 1
+          fi
+
+          code=$(printf '%s' "$body" | tail -n1)
+          json=$(printf '%s' "$body" | sed '$d')
+
+          echo "HTTP $code"
+          echo ""
+
+          if [ "$code" = "404" ]; then
+            echo "::error::The deployment has no /api/health/sec route, so it is running code"
+            echo "::error::from before this branch. Nothing was probed."
+            exit 1
+          fi
+
+          if [ "$code" = "401" ]; then
+            echo "The deployment refused the request:"
+            printf '%s' "$json" | jq . 2>/dev/null || printf '%s\n' "$json"
+            echo ""
+            echo "::error::Not authorised. If the reason is no_session, this deployment has no"
+            echo "::error::CRON_SECRET set for its environment — a Vercel preview does not"
+            echo "::error::inherit production's variables unless they are scoped to Preview."
+            exit 1
+          fi
+
+          if [ "$code" != "200" ]; then
+            echo "::error::Unexpected HTTP $code from the deployment."
+            printf '%s' "$json" | head -c 2000
+            exit 1
+          fi
+
+          echo "═══════════ what the deployment reported ═══════════"
+          printf '%s' "$json" | jq . 2>/dev/null || printf '%s\n' "$json"
+
+          echo ""
+          echo "═══════════ the short version ═══════════"
+          printf '%s' "$json" | jq -r '
+            "  reachable:       \(.reach.reached)",
+            "  companies known: \(.reach.companies // "—")",
+            "  fiscal years:    \(.detail.parsed_years // "—")  \(.detail.year_range // "")",
+            "  shares:          \(.detail.shares_outstanding // "—")",
+            "  document check:  \(.detail.document_check | tostring)",
+            "  verdict:         \(.verdict)"
+          ' 2>/dev/null || true
+
+          echo ""
+          echo "  fields no filer in the sweep reported (these need another concept name):"
+          printf '%s' "$json" | jq -r '
+            [.detail.concept_coverage // {}] + [(.other_filers // {}) | to_entries[] | .value.coverage // {}]
+            | map(to_entries) | flatten
+            | group_by(.key)
+            | map(select(all(.[]; .value == null)) | .[0].key)
+            | if length == 0 then "    none — every field was read for at least one filer"
+              else .[] | "    \(.)" end
+          ' 2>/dev/null || true
+
+          # A reachable EDGAR is the whole precondition for the feature. If it is
+          # not reachable the run must fail, or a red light looks like a green one.
+          reached=$(printf '%s' "$json" | jq -r '.reach.reached // false' 2>/dev/null)
+          if [ "$reached" != "true" ]; then
+            echo ""
+            echo "::error::The deployment could not reach EDGAR. The screen cannot be built"
+            echo "::error::on this source from this host until that is resolved."
+            exit 1
+          fi
+
+          echo ""
+          echo "Done. Everything above came from a real response, not a guess at one."
