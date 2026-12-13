@@ -1,0 +1,129 @@
+# Read companies' filings into the value screen, a batch at a time.
+#
+# One company's filing history from SEC EDGAR is several megabytes, so this
+# cannot happen while someone waits for a page. The deployment reads a batch
+# per call and stores what the screen makes of it; this calls it until the
+# universe is covered.
+#
+# Safe to run again. Each call takes whatever is most out of date, so a run
+# that is cut short loses nothing and the next one carries on — "what to do
+# next" is worked out from what is already stored rather than from a cursor
+# that could drift out of step with reality.
+
+name: Fill the value screen
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Deployment to fill"
+        required: true
+        default: "https://traxora-ai.vercel.app"
+      calls:
+        description: "Maximum calls to make (each reads a batch of companies)"
+        required: true
+        default: "40"
+  schedule:
+    # Early morning UTC, after the day's filings have settled. Companies file
+    # at most quarterly, so this is about keeping up rather than racing.
+    - cron: "37 6 * * *"
+
+concurrency:
+  group: fill-value-screen
+  cancel-in-progress: false
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Read filings until the universe is covered
+        env:
+          SITE: ${{ inputs.site || 'https://traxora-ai.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAX: ${{ inputs.calls || '40' }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::CRON_SECRET is not set in this repository's secrets."
+            exit 1
+          fi
+
+          site="${SITE%/}"
+
+          # The table has to exist before anything can be written to it, and
+          # the migration is idempotent, so this is cheap insurance against a
+          # run that reads two hundred filings and then cannot store them.
+          echo "═══════════ making sure the table exists ═══════════"
+          mig=$(curl -sS --max-time 90 -H "Authorization: Bearer $CRON_SECRET" \
+                  -w '\n%{http_code}' "$site/api/cron/migrate") || true
+          echo "  HTTP $(printf '%s' "$mig" | tail -n1)"
+          printf '%s' "$mig" | sed '$d' | jq -c . 2>/dev/null | head -c 600 || true
+          echo ""
+
+          answered=0
+          screened_total=0
+
+          for i in $(seq 1 "$MAX"); do
+            rc=0
+            body=$(curl -sS --max-time 120 \
+                     -H "Authorization: Bearer $CRON_SECRET" \
+                     -w '\n%{http_code}' \
+                     "$site/api/cron/value-screen?limit=12") || rc=$?
+
+            if [ "$rc" -ne 0 ]; then
+              # A name that does not resolve or a refused connection is a wrong
+              # URL: the next thirty-nine attempts fail the same way, and a run
+              # that reported success at the end of them would be lying.
+              if [ "$rc" -eq 6 ] || [ "$rc" -eq 7 ]; then
+                echo "::error::Cannot reach $site (curl exit $rc). The site URL is wrong."
+                exit 1
+              fi
+              echo "::warning::Call $i could not be made (curl exit $rc). Pausing before the next."
+              sleep 10
+              continue
+            fi
+
+            code=$(printf '%s' "$body" | tail -n1)
+            json=$(printf '%s' "$body" | sed '$d')
+            answered=$((answered + 1))
+
+            if [ "$code" = "503" ]; then
+              echo "::error::The deployment cannot do this right now:"
+              printf '%s' "$json" | jq -r '.error + " — " + (.detail // "")' 2>/dev/null || printf '%s\n' "$json"
+              echo "::error::Stopping: every further call would fail the same way."
+              exit 1
+            fi
+            if [ "$code" != "200" ]; then
+              echo "::error::HTTP $code from the screener."
+              printf '%s' "$json" | head -c 400
+              exit 1
+            fi
+
+            done_flag=$(printf '%s' "$json" | jq -r '.done // false' 2>/dev/null)
+            if [ "$done_flag" = "true" ]; then
+              echo "  $(printf '%s' "$json" | jq -r '.message')"
+              break
+            fi
+
+            s=$(printf '%s' "$json" | jq -r '.screened // 0')
+            f=$(printf '%s' "$json" | jq -r '.failed // 0')
+            r=$(printf '%s' "$json" | jq -r '.remaining // "?"')
+            screened_total=$((screened_total + s))
+            echo "  call $i: read $s, failed $f, $r still to read"
+
+            # SEC asks callers to stay well under ten requests a second. The
+            # deployment paces itself within a batch; this paces the batches.
+            sleep 2
+          done
+
+          echo ""
+          echo "═══════════ done ═══════════"
+          echo "  calls answered: $answered"
+          echo "  companies read this run: $screened_total"
+
+          if [ "$answered" -eq 0 ]; then
+            echo "::error::Not one call was answered, so nothing was read."
+            exit 1
+          fi
