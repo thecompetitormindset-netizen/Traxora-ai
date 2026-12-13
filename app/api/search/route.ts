@@ -4,6 +4,13 @@ type YahooQuote = {
   exchDisp?: string; exchange?: string; typeDisp?: string; sector?: string;
 };
 
+// Finding a company by name or ticker.
+//
+// An empty list and a failed lookup are different facts, and this route used
+// to answer both with []. A caller handed [] shows "no such company" — which
+// is a statement about the world — when what actually happened is that we
+// could not ask. So a failure now says so, and callers can tell the two
+// apart.
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const query = searchParams.get("q")?.trim() || "";
@@ -21,7 +28,12 @@ export async function GET(req: Request) {
       signal: AbortSignal.timeout(6000),
     });
 
-    if (!res.ok) return Response.json([]);
+    if (!res.ok) {
+      return Response.json(
+        { error: "lookup_failed", detail: `The company list answered HTTP ${res.status}.` },
+        { status: 503 },
+      );
+    }
 
     const data = await res.json();
     const quotes: YahooQuote[] = data?.quotes ?? [];
@@ -40,7 +52,10 @@ export async function GET(req: Request) {
       }));
 
     return Response.json(formatted);
-  } catch {
-    return Response.json([]);
+  } catch (e) {
+    const why = (e as Error).name === "TimeoutError"
+      ? "The company list did not answer in time."
+      : `The company list could not be reached: ${(e as Error).message}`;
+    return Response.json({ error: "lookup_failed", detail: why }, { status: 503 });
   }
 }

@@ -1,39 +1,43 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import PaywallGuard from "@/app/components/PaywallGuard";
-import Sidebar from "../components/Sidebar";
-import Topbar from "../components/Topbar";
+import { scopedKey } from "../lib/userState";
 import { EmbeddedProvider } from "../components/EmbeddedSection";
-import { GROUPS, ALL_SECTIONS, SECTION_BY_ID, OVERLAYS, groupOf, type SectionId } from "./sections";
+import { ALL_SECTIONS, type Section, type SectionId } from "./sections";
 
-// Every section of the app on one screen, so using it is not a sequence of
-// page loads.
+// The whole app behind one line of type.
 //
-// ── Why it is built this way ─────────────────────────────────────────────────
+// There is no rail, no tabs, no tiles and no menu. Either a section fills the
+// screen or the screen is empty and waiting for you. Everything is reached by
+// typing, so the interface is a caret and the names of things.
 //
-// Each section here is the SAME component that serves its own route. Nothing
-// was forked or reimplemented: /dashboard and the Overview panel are one file,
-// so a fix to one is a fix to both and they cannot drift apart. The pages draw
-// their own sidebar and top bar when they are a page; inside this workspace
-// they are told they are a panel and stand down, which is the whole of the
-// change that made this possible.
+// ── How it behaves ───────────────────────────────────────────────────────────
 //
-// Panels are loaded when first opened and then kept mounted. Loading all
-// twenty-three at once would fire every fetch in the app on first paint and
-// take a long time to become usable. Unloading them on switch would be worse:
-// a half-typed order, a scroll position and a chosen symbol would be thrown
-// away every time you looked at something else. So a panel you have opened
-// stays alive and hidden, and coming back to it is instant and unchanged.
+// Empty, it shows a caret and — quietly, in small grey type — the names of
+// everything you could ask for. That is the only concession to discovery, and
+// it is deliberately not a menu: those names are what you can type, shown so
+// that nobody has to guess.
 //
-// The section is kept in the URL so a reload returns to where you were, using
-// replaceState rather than navigation — changing panels is not a page load,
-// and should not add an entry to the back button for every glance.
+// Typing anywhere starts a search. Enter opens the best match, which fills the
+// screen. Typing again, over a section, lifts the search back over it without
+// leaving: the section stays exactly as it was underneath. Escape backs out one
+// step — out of the search, then out of the section.
+//
+// ── Two things that make this work rather than merely look good ──────────────
+//
+// A section never unmounts. Every one you have opened stays built and hidden,
+// so switching away and back costs nothing and keeps a half-typed order, a
+// chosen symbol and a scroll position. Panels are built on first use, because
+// building twenty-three at once would fire every request in the app.
+//
+// Typing is only captured when it would otherwise be thrown away. The sections
+// are full of inputs — an order ticket, a chat box, a search field — and
+// stealing keystrokes from them would make the app unusable. So a keypress
+// only opens the search when focus is not already in something that takes
+// text, and Cmd/Ctrl-K always works regardless.
 
-// Imported directly rather than through next/dynamic. These are App Router
-// page modules, and dynamic-importing one asks the client bundler for a chunk
-// it never emitted: the request 500s and the whole workspace fails to
-// hydrate. Static imports resolve through the normal module graph.
 import P_overview from "../dashboard/page";
 import P_signals from "../analysis/page";
 import P_options from "../options/page";
@@ -58,160 +62,386 @@ import P_alerts from "../notifications/page";
 import P_guide from "../guide/page";
 import P_settings from "../settings/page";
 
+// Imported directly rather than through next/dynamic: these are App Router
+// page modules, and dynamic-importing one asks the client bundler for a chunk
+// it never emitted, which 500s and stops the screen hydrating.
 const PANELS: Record<SectionId, React.ComponentType> = {
-  overview:     P_overview,
-  signals:      P_signals,
-  options:      P_options,
-  practice:     P_practice,
-  journal:      P_journal,
-  markets:      P_markets,
-  stocks:       P_stocks,
-  futures:      P_futures,
-  sports:       P_sports,
-  earnings:     P_earnings,
-  listings:     P_listings,
-  news:         P_news,
-  mood:         P_mood,
-  companies:    P_companies,
-  value:        P_value,
-  compare:      P_compare,
-  results:      P_results,
-  history:      P_history,
-  intelligence: P_intelligence,
-  ask:          P_ask,
-  alerts:       P_alerts,
-  guide:        P_guide,
-  settings:     P_settings,
+  overview: P_overview, signals: P_signals, options: P_options, practice: P_practice,
+  journal: P_journal, markets: P_markets, stocks: P_stocks, futures: P_futures,
+  sports: P_sports, earnings: P_earnings, listings: P_listings, news: P_news,
+  mood: P_mood, companies: P_companies, value: P_value, compare: P_compare,
+  results: P_results, history: P_history, intelligence: P_intelligence, ask: P_ask,
+  alerts: P_alerts, guide: P_guide, settings: P_settings,
 };
 
+const STORAGE_KEY = "traxora_spotlight_last";
 
-const DEFAULT: SectionId = "overview";
-const STORAGE_KEY = "traxora_workspace_section";
+/**
+ * Rank sections against what has been typed.
+ *
+ * A match on the start of the name beats a match inside it, which beats a
+ * match in the description — so "ma" offers Market before Practice, and two
+ * letters usually land on the right thing. Letters must appear in order but
+ * need not be adjacent, so "unv" still finds Undervalued.
+ */
+export function rank(sections: Section[], raw: string): Section[] {
+  const q = raw.trim().toLowerCase();
+  if (!q) return [];
 
-function isSectionId(v: string | null): v is SectionId {
-  return !!v && SECTION_BY_ID.has(v as SectionId);
+  const scored: Array<{ s: Section; score: number }> = [];
+  for (const s of sections) {
+    const name = s.label.toLowerCase();
+    const blurb = s.blurb.toLowerCase();
+
+    let score = -1;
+    if (name.startsWith(q)) score = 0;
+    else if (name.includes(q)) score = 1;
+    else if (subsequence(name, q)) score = 2;
+    else if (blurb.includes(q)) score = 3;
+
+    if (score >= 0) scored.push({ s, score });
+  }
+
+  return scored
+    .sort((a, b) => a.score - b.score || a.s.label.localeCompare(b.s.label))
+    .map(x => x.s);
 }
 
-export default function WorkspacePage() {
-  const [active, setActive] = useState<SectionId>(DEFAULT);
-  // Panels that have ever been opened, and so are mounted and kept alive.
-  const [opened, setOpened] = useState<Set<SectionId>>(() => new Set([DEFAULT]));
+/** Do the letters of `q` appear in `text`, in order? */
+function subsequence(text: string, q: string): boolean {
+  let i = 0;
+  for (const ch of text) {
+    if (ch === q[i]) i++;
+    if (i === q.length) return true;
+  }
+  return i === q.length;
+}
 
-  // Where we were last time. The URL wins over the remembered section, so a
-  // shared link opens what it says rather than what this browser last viewed.
+/**
+ * A company or coin, as /api/search returns it.
+ *
+ * The same endpoint the old top bar used, so one query serves both and a
+ * symbol found here is the symbol every other part of the app would have
+ * found.
+ */
+type SymbolHit = { symbol: string; name: string; type: string; exchange?: string };
+
+/** Looks enough like a ticker to be worth asking the server about. */
+const COULD_BE_SYMBOL = /^[A-Za-z0-9.\-]{1,12}$/;
+
+export default function SpotlightPage() {
+  /** The section filling the screen, or null for the void. */
+  const [active, setActive] = useState<SectionId | null>(null);
+  /** Everything ever opened. Kept mounted so returning costs nothing. */
+  const [built, setBuilt] = useState<Set<SectionId>>(() => new Set());
+  /** Whether the search is up. In the void it always is. */
+  const [searching, setSearching] = useState(true);
+  const [query, setQuery] = useState("");
+  const [cursor, setCursor] = useState(0);
+  /** Companies and coins matching what has been typed. */
+  const [symbols, setSymbols] = useState<SymbolHit[]>([]);
+  const [lookingUp, setLookingUp] = useState(false);
+  /** Set when the company lookup failed, as opposed to finding nothing. */
+  const [lookupFailed, setLookupFailed] = useState<string | null>(null);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+
+  const sectionHits = useMemo(() => rank(ALL_SECTIONS, query), [query]);
+  const showing = query.trim().length > 0;
+
+  // Sections first, then symbols. Sections are a closed set of twenty-three
+  // words you already know; a ticker is a guess at a database. Putting the
+  // certain answers above the speculative ones means Enter does the expected
+  // thing far more often than not.
+  const choices = useMemo(
+    () => [
+      ...sectionHits.slice(0, 5).map(s => ({ kind: "section" as const, section: s })),
+      ...symbols.slice(0, 5).map(h => ({ kind: "symbol" as const, hit: h })),
+    ],
+    [sectionHits, symbols],
+  );
+
+  // The body is padded to the left to clear the rail every other page has.
+  // There is no rail here, so that padding would leave an empty band.
   useEffect(() => {
-    let want: SectionId | null = null;
-    const fromUrl = new URLSearchParams(window.location.search).get("s");
-    if (isSectionId(fromUrl)) want = fromUrl;
-    if (!want) {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (isSectionId(saved)) want = saved;
-      } catch { /* private browsing; the default is fine */ }
-    }
-    if (want && want !== DEFAULT) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setActive(want);
-      setOpened(prev => new Set(prev).add(want!));
+    document.body.classList.add("no-rail");
+    return () => document.body.classList.remove("no-rail");
+  }, []);
+
+  // Come back to what you were last looking at.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved && ALL_SECTIONS.some(s => s.id === saved)) {
+        const id = saved as SectionId;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setActive(id);
+         
+        setBuilt(new Set([id]));
+         
+        setSearching(false);
+      }
+    } catch {
+      // Private browsing. The void is a perfectly good place to start.
     }
   }, []);
 
   const open = useCallback((id: SectionId) => {
     setActive(id);
-    setOpened(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+    setBuilt(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+    setSearching(false);
+    setQuery("");
+    setCursor(0);
     try { localStorage.setItem(STORAGE_KEY, id); } catch { /* nothing to do */ }
-    // Not a navigation: switching panels should not fill the back button.
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("s", id);
-      window.history.replaceState(null, "", url.toString());
-    } catch { /* nothing to do */ }
   }, []);
 
-  const activeGroup = useMemo(() => groupOf(active) ?? GROUPS[0], [active]);
-  const section = SECTION_BY_ID.get(active)!;
+  // Ask the server what companies and coins match, debounced so a word typed
+  // at speed costs one request rather than one per letter.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || !COULD_BE_SYMBOL.test(q)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the symbol list when the query stops looking like a ticker
+      setSymbols([]);
+       
+      setLookingUp(false);
+      return;
+    }
+    let live = true;
+    setLookingUp(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data: unknown = await res.json();
+        if (!live) return;
+        if (Array.isArray(data)) {
+          setSymbols((data as SymbolHit[]).filter(d => d?.symbol));
+          setLookupFailed(null);
+        } else {
+          // Could not ask, which is not the same as nothing being there. The
+          // sections stay on screen regardless — a company lookup failing is
+          // no reason to stop offering the twenty-three things that exist.
+          setSymbols([]);
+          const detail = (data as { detail?: string })?.detail;
+          setLookupFailed(detail ?? "Companies could not be looked up just now.");
+        }
+      } catch {
+        if (live) { setSymbols([]); setLookupFailed("Companies could not be looked up just now."); }
+      } finally {
+        if (live) setLookingUp(false);
+      }
+    }, 280);
+    return () => { live = false; clearTimeout(timer); };
+  }, [query]);
+
+  /**
+   * Open a company in Signals, without leaving this screen.
+   *
+   * The Signals panel reads its symbol from the URL and reacts when it
+   * changes, so replacing the query is enough: no navigation, nothing
+   * remounts, and the panel simply changes what it is about.
+   */
+  const openSymbol = useCallback((symbol: string) => {
+    try {
+      const key = scopedKey("recent_symbols");
+      const prev: string[] = JSON.parse(localStorage.getItem(key) ?? "[]");
+      localStorage.setItem(key, JSON.stringify([symbol, ...prev.filter(s => s !== symbol)].slice(0, 8)));
+    } catch { /* the lookup still works without a history */ }
+
+    router.replace(`/workspace?symbol=${encodeURIComponent(symbol)}`, { scroll: false });
+    open("signals");
+  }, [router, open]);
+
+  const choose = useCallback((c: { kind: "section"; section: Section } | { kind: "symbol"; hit: SymbolHit }) => {
+    if (c.kind === "section") open(c.section.id);
+    else openSymbol(c.hit.symbol);
+  }, [open, openSymbol]);
+
+  const toVoid = useCallback(() => {
+    setActive(null);
+    setSearching(true);
+    setQuery("");
+    setCursor(0);
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* nothing to do */ }
+  }, []);
+
+  // Typing anywhere starts a search — but only where the keystroke would
+  // otherwise be thrown away. Sections are full of inputs, and stealing
+  // characters from an order ticket would make the app unusable.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      const inField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+        || el instanceof HTMLSelectElement
+        || (el instanceof HTMLElement && el.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearching(true);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "Escape") {
+        if (searching && active) { setSearching(false); setQuery(""); }
+        else if (active) toVoid();
+        else setQuery("");
+        return;
+      }
+
+      // Already typing into something real: leave it alone.
+      if (inField && el !== inputRef.current) return;
+
+      const printable = e.key.length === 1 && e.key !== " ";
+
+      if (!searching && printable) {
+        e.preventDefault();
+        setSearching(true);
+        setQuery(e.key);
+        setCursor(0);
+        return;
+      }
+
+      // The search is up but the caret is not in the field — because a click
+      // landed on empty space, which is the most natural thing in the world to
+      // do on a screen made of empty space. Without this the next keystroke
+      // goes nowhere and the app looks broken.
+      if (searching && el !== inputRef.current) {
+        if (printable) {
+          e.preventDefault();
+          inputRef.current?.focus();
+          setQuery(q => q + e.key);
+          setCursor(0);
+        } else if (e.key === "Backspace") {
+          e.preventDefault();
+          inputRef.current?.focus();
+          setQuery(q => q.slice(0, -1));
+          setCursor(0);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const pick = choices[cursor];
+          if (pick) choose(pick);
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setCursor(c => Math.min(c + 1, choices.length - 1));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setCursor(c => Math.max(c - 1, 0));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [searching, active, toVoid, choices, cursor, choose]);
+
+  // Keep the (invisible) field focused whenever the search is up, so every
+  // keystroke lands somewhere real rather than being simulated.
+  useEffect(() => {
+    if (searching) inputRef.current?.focus();
+  }, [searching, query]);
+
+  const onFieldKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setCursor(c => Math.min(c + 1, choices.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setCursor(c => Math.max(c - 1, 0)); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = choices[cursor];
+      if (pick) choose(pick);
+    }
+  };
+
+  const search = (
+    <>
+      <div className="sl-caret-line">
+        <span className={`sl-typed ${query ? "" : "is-empty"}`}>
+          {query || "start typing…"}
+        </span>
+        <span className="sl-caret" aria-hidden="true" />
+      </div>
+
+      <input
+        ref={inputRef}
+        className="sl-input"
+        value={query}
+        onChange={e => { setQuery(e.target.value); setCursor(0); }}
+        onKeyDown={onFieldKey}
+        aria-label="Type the name of any part of Traxora"
+        autoComplete="off"
+        spellCheck={false}
+      />
+
+      {showing ? (
+        <div className="sl-results" role="listbox" aria-label="Matches">
+          {choices.length === 0 ? (
+            <p className="sl-none">
+              {lookingUp ? "Looking…" : lookupFailed ?? "Nothing is called that."}
+            </p>
+          ) : choices.map((c, i) => (
+            <button
+              key={c.kind === "section" ? c.section.id : `sym-${c.hit.symbol}`}
+              role="option"
+              aria-selected={i === cursor}
+              data-active={i === cursor}
+              className="sl-hit"
+              onMouseEnter={() => setCursor(i)}
+              onClick={() => choose(c)}
+            >
+              <span>
+                <span className="sl-hit-name">
+                  {c.kind === "section" ? c.section.label : c.hit.symbol}
+                </span>
+                <span className="sl-hit-blurb">
+                  {c.kind === "section" ? c.section.blurb : c.hit.name}
+                </span>
+              </span>
+              {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
+              <span className="sl-hit-key">enter</span>
+            </button>
+          ))}
+          {lookingUp && choices.length > 0 && <p className="sl-looking">looking for companies…</p>}
+          {!lookingUp && lookupFailed && choices.length > 0 && (
+            <p className="sl-looking">{lookupFailed}</p>
+          )}
+        </div>
+      ) : (
+        // Not a menu: these are the words you can type, shown so nobody has
+        // to guess what exists.
+        <div className="sl-names">
+          {ALL_SECTIONS.map(s => (
+            <button key={s.id} className="sl-name" onClick={() => open(s.id)}>
+              {s.label.toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const activeSection = active ? ALL_SECTIONS.find(s => s.id === active) : null;
 
   return (
     <PaywallGuard>
-      <div className="flex min-h-screen text-[#F1F5F9]">
-        <Sidebar />
-        {/* A div, not a main: the panel on screen brings its own main element,
-            and a document may only expose one. Hidden panels are removed from
-            the accessibility tree with `hidden`, so exactly one is ever
-            exposed — the one being looked at. */}
-        <div className="app-ambient min-w-0 flex-1 p-4 sm:p-6 xl:p-8 !pb-36">
-          <Topbar />
-
-          <div className="mx-auto w-full max-w-[1600px]">
-            {/* Groups. Twenty-three tabs in one row is not easier than twenty-three
-                pages; two levels keeps any section two clicks away at most. */}
-            <nav aria-label="Section groups" className="mt-4 flex flex-wrap gap-2">
-              {GROUPS.map(g => {
-                const on = g.id === activeGroup.id;
-                return (
-                  <button
-                    key={g.id}
-                    onClick={() => open(g.sections[0].id)}
-                    aria-current={on ? "true" : undefined}
-                    className="rounded-full px-4 py-2 text-sm font-semibold transition"
-                    style={on
-                      ? { background: "var(--nav-active-bg)", color: "var(--accent)", boxShadow: "inset 0 0 0 1px var(--accent)" }
-                      : { background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
-                  >
-                    {g.label}
-                  </button>
-                );
-              })}
-
-              <span className="mx-1 hidden w-px self-stretch bg-white/10 sm:block" aria-hidden="true" />
-
-              {/* These two are overlays everywhere in the app, so here too. */}
-              {OVERLAYS.map(o => (
-                <button
-                  key={o.event}
-                  onClick={() => window.dispatchEvent(new Event(o.event))}
-                  title={o.hint}
-                  className="rounded-full px-4 py-2 text-sm transition"
-                  style={{ border: "1px solid var(--bg-elevated)", color: "var(--text-secondary)" }}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </nav>
-
-            {/* Sections within the group. */}
-            <nav aria-label="Sections" className="mt-3 flex gap-1 overflow-x-auto pb-1">
-              {activeGroup.sections.map(s => {
-                const on = s.id === active;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => open(s.id)}
-                    aria-current={on ? "page" : undefined}
-                    className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition ${on ? "font-semibold" : ""}`}
-                    style={on
-                      ? { background: "var(--nav-active-bg)", color: "var(--accent)" }
-                      : { color: "var(--text-secondary)" }}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <p className="mt-4 text-sm" style={{ color: "var(--text-secondary)" }}>
-              {section.blurb}{" "}
-              <a href={section.route} className="underline underline-offset-2">Open on its own</a>
+      <div className="sl-root">
+        {active === null ? (
+          <div className="sl-void">
+            {/* The first thing anyone sees. One word of identity and one line
+                saying what the screen is for — then the caret, which is the
+                whole interface. */}
+            <p className="sl-brand">traxora</p>
+            <p className="sl-promise">
+              every market, one line away
             </p>
-
-            {/* Every panel ever opened stays mounted. Hidden with the `hidden`
-                attribute rather than unmounted, so a half-typed order or a
-                scroll position survives looking at something else. */}
-            <div className="workspace-panels mt-4">
-              {ALL_SECTIONS.filter(s => opened.has(s.id)).map(s => {
+            {search}
+          </div>
+        ) : (
+          <>
+            {/* Every section ever opened stays mounted; only one is shown. A
+                remount would lose whatever was typed or chosen inside it. */}
+            <div className="sl-stage workspace-panels">
+              {ALL_SECTIONS.filter(s => built.has(s.id)).map(s => {
                 const Panel = PANELS[s.id];
                 return (
-                  <div key={s.id} hidden={s.id !== active} aria-hidden={s.id !== active}>
+                  <div key={s.id} className="sl-pane" hidden={s.id !== active}>
                     <EmbeddedProvider>
                       <Panel />
                     </EmbeddedProvider>
@@ -219,8 +449,26 @@ export default function WorkspacePage() {
                 );
               })}
             </div>
-          </div>
-        </div>
+
+            <div className="sl-tag">
+              <span><b>{activeSection?.label}</b></span>
+              <button onClick={() => setSearching(true)}>switch</button>
+              <button onClick={toVoid}>close</button>
+            </div>
+
+            {searching && (
+              <div className="sl-overlay" role="dialog" aria-modal="true" aria-label="Find a section">
+                {search}
+              </div>
+            )}
+          </>
+        )}
+
+        <p className="sl-hint">
+          {active === null
+            ? <>type a name · <kbd>↑</kbd> <kbd>↓</kbd> to choose · <kbd>enter</kbd> to open</>
+            : <>type to switch · <kbd>esc</kbd> to go back</>}
+        </p>
       </div>
     </PaywallGuard>
   );

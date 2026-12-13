@@ -27,7 +27,7 @@ export default function NotFound() {
             ← Home
           </Link>
           <Link
-            href="/dashboard"
+            href="/workspace"
             className="inline-block bg-emerald-600 hover:bg-emerald-500 transition-colors px-6 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-emerald-500/20"
           >
             Go to Dashboard

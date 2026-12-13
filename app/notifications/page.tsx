@@ -226,7 +226,7 @@ export default function NotificationsPage() {
                     <p className="text-[#333368] text-xs mt-1 mb-4">
                       Signals fire automatically when the dashboard detects a BUY or SELL on your watchlist.
                     </p>
-                    <a href="/dashboard" className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors border border-emerald-500/20 bg-emerald-500/8 px-4 py-2 rounded-xl">
+                    <a href="/workspace" className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors border border-emerald-500/20 bg-emerald-500/8 px-4 py-2 rounded-xl">
                       Go to Dashboard →
                     </a>
                   </div>

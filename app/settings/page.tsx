@@ -221,7 +221,7 @@ export default function SettingsPage() {
                   }
                   label="Sign in with Google"
                   sublabel="Connect your Google account to save your data"
-                  onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
+                  onClick={() => signIn("google", { callbackUrl: "/workspace" })}
                 />
               )}
             </Section>

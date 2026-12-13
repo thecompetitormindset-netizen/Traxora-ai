@@ -13,42 +13,12 @@ import { useEmbedded } from "./EmbeddedSection";
 // reachable; nothing is hidden behind a vague flyout.
 
 type NavItem = { name: string; href: string | null; event?: string };
-type NavGroup = { id: "workspace" | "markets" | "tools" | "account"; label: string; items: NavItem[] };
+type NavGroup = { id: "workspace" | "account"; label: string; items: NavItem[] };
 
 const GROUPS: NavGroup[] = [
   {
     id: "workspace", label: "Workspace", items: [
-      // Every section on one screen. First, because it is meant to be the way
-      // the app is used rather than an extra place to visit.
-      { name: "All in one",      href: "/workspace" },
-      { name: "Overview",        href: "/dashboard" },
-      { name: "Options",         href: "/options" },
-      { name: "Signals",         href: "/analysis" },
-      { name: "Practice trading", href: "/paper" },
-    ],
-  },
-  {
-    id: "markets", label: "Markets", items: [
-      { name: "Stocks",        href: "/explore" },
-      { name: "Crypto",        href: "/explore?view=crypto" },
-      { name: "Futures",       href: "/futures" },
-      { name: "Sports",        href: "/sports" },
-      { name: "Earnings",      href: "/earnings" },
-      { name: "New listings",  href: "/ipo" },
-      { name: "News",          href: "/news" },
-      { name: "Market mood",   href: "/market-sentiment" },
-      { name: "Top companies", href: "/top-companies" },
-      { name: "Undervalued",   href: "/value" },
-    ],
-  },
-  {
-    id: "tools", label: "Tools", items: [
-      { name: "Compare",          href: "/compare" },
-      { name: "Results",          href: "/strategy" },
-      { name: "History",          href: "/history" },
-      { name: "Ask AI",           href: "/chat" },
-      { name: "Morning brief",    href: null, event: "traxora-show-briefing" },
-      { name: "Deep scan",        href: null, event: "traxora-open-scanner" },
+      { name: "All in one", href: "/workspace" },
     ],
   },
   {
@@ -60,7 +30,6 @@ const GROUPS: NavGroup[] = [
   },
 ];
 
-const group = (id: NavGroup["id"]) => GROUPS.find(g => g.id === id)!;
 
 // Query-aware: "/explore?view=crypto" is active only with that view; plain
 // "/explore" only without one. Same for /intelligence sections.
@@ -81,13 +50,14 @@ function isActive(item: NavItem, pathname: string, search: string): boolean {
 
 // ── Icons (mobile tab bar only) ───────────────────────────────────────────────
 
+const group = (id: NavGroup["id"]) => GROUPS.find(g => g.id === id)!;
+
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 const TabIcon = {
   overview: <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>,
-  options:  <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><path d="M4 18 10 12l4 4 6-8"/></svg>,
-  markets:  <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>,
-  journal:  <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><path d="M6 3.5h10l3 3v14H6z"/><path d="M9.5 10h6M9.5 14h6"/></svg>,
-  more:     <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>,
+  alerts:   <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><path d="M6 10a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 14 6 10Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>,
+  settings: <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M21 12h-2.5M5.5 12H3M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8M18.4 18.4l-1.8-1.8M7.4 7.4 5.6 5.6"/></svg>,
+  guide:    <svg width="20" height="20" viewBox="0 0 24 24" {...stroke}><path d="M4 5.5A2 2 0 0 1 6 3.5h13v17H6a2 2 0 0 0-2 2z"/><path d="M8 8h7M8 12h7"/></svg>,
 };
 
 function Wordmark() {
@@ -201,42 +171,24 @@ function SidebarInner() {
   }, [sheet]);
 
   const active = (i: NavItem) => isActive(i, pathname, search);
-  const anyActive = (g: NavGroup) => g.items.some(active);
-  const ws = group("workspace");
 
-  /**
-   * Find a workspace item by where it goes.
-   *
-   * These used to be positional — ws.items[0], ws.items[1] — which meant that
-   * adding an item to the top of the rail silently retargeted every tab in the
-   * mobile bar. Looking them up by href makes the list safe to reorder.
-   */
-  const wsItem = (href: string): NavItem =>
-    ws.items.find(i => i.href === href) ?? { name: href, href };
+  const item = (href: string): NavItem =>
+    GROUPS.flatMap(g => g.items).find(i => i.href === href) ?? { name: href, href };
 
-  const TABS = [
-    // The unified workspace leads, because it is meant to be how the app is
-    // used. Nothing is lost by it taking Overview's slot: Overview is the
-    // panel the workspace opens on.
-    { id: "all",      label: "All in one", icon: TabIcon.overview, href: "/workspace", on: active(wsItem("/workspace")) },
-    { id: "options",  label: "Options",  icon: TabIcon.options,  href: "/options",   on: active(wsItem("/options")) },
-    { id: "markets",  label: "Markets",  icon: TabIcon.markets,  sheet: "markets" as const, on: anyActive(group("markets")) || sheet === "markets" },
-    { id: "practice", label: "Practice", icon: TabIcon.journal,  href: "/paper",     on: active(wsItem("/paper")) },
-    { id: "more",     label: "More",     icon: TabIcon.more,     sheet: "more" as const,
-      on: sheet === "more" || anyActive(group("tools")) || anyActive(group("account"))
-          || active(wsItem("/analysis")) || active(wsItem("/dashboard")) },
+  // Typed so the sheet branch below stays valid: no tab opens a sheet today,
+  // and re-adding a group that needs one should not mean restoring the type.
+  type Tab = { id: string; label: string; icon: React.ReactNode; href?: string; sheet?: Exclude<SheetId, null>; on: boolean };
+  const TABS: Tab[] = [
+    { id: "all",      label: "All in one", icon: TabIcon.overview, href: "/workspace",     on: active(item("/workspace")) },
+    { id: "alerts",   label: "Alerts",     icon: TabIcon.alerts,   href: "/notifications", on: active(item("/notifications")) },
+    { id: "settings", label: "Settings",   icon: TabIcon.settings, href: "/settings",      on: active(item("/settings")) },
+    { id: "guide",    label: "Guide",      icon: TabIcon.guide,    href: "/guide",         on: active(item("/guide")) },
   ];
 
-  const sheetGroups: NavGroup[] = sheet === "markets"
-    ? [group("markets")]
-    : sheet === "more"
-      ? [
-          // The workspace items the bar has no slot for.
-          { id: "workspace", label: "Workspace", items: [wsItem("/dashboard"), wsItem("/analysis")] },
-          group("tools"),
-          group("account"),
-        ]
-      : [];
+  // No tab opens a sheet any more: with one destination and three account
+  // pages there is nothing left to tuck away. The sheet machinery below stays
+  // so that adding a group back is a one-line change rather than a rewrite.
+  const sheetGroups: NavGroup[] = [];
 
   return (
     <>
