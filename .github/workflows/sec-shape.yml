@@ -1,0 +1,128 @@
+# What SEC EDGAR actually returns, before anything is written against it.
+#
+# The value screener needs audited company financials, and EDGAR is the one
+# free, authoritative, keyless source for them: every figure in it comes from a
+# filed 10-K or 10-Q, not from a data vendor's summary.
+#
+# This exists because of the ESPN lesson. Parsers written from memory of an
+# API's shape cost four rounds of fixes and shipped two broken pages. The
+# sandbox cannot reach sec.gov, a GitHub runner can, so the shapes get checked
+# BEFORE the code is written rather than after someone finds it empty.
+#
+# Two endpoints matter and they do different jobs:
+#
+#   frames       — one concept across EVERY filer for one period. A few
+#                  requests screen the whole market.
+#   companyfacts — every figure a single company ever filed, every year. Far
+#                  too big to pull for thousands, exactly right for a shortlist.
+#
+# Read-only, no secret, nothing written anywhere.
+
+name: Check SEC EDGAR response shape
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticker:
+        description: "Ticker to inspect in detail"
+        required: true
+        default: "AAPL"
+
+concurrency:
+  group: sec-shape
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Ask EDGAR what it sends
+        env:
+          TICKER: ${{ inputs.ticker }}
+        run: |
+          set -uo pipefail
+
+          # EDGAR's fair-access policy asks every caller to identify itself.
+          # A real contact address belongs here in production; this names the
+          # tool and the repository, which is enough for a one-off probe and
+          # puts nobody's personal address in a public log.
+          UA="Traxora research probe (github.com/thecompetitormindset-netizen/Traxora-ai)"
+          get() { curl -sS --max-time 45 -H "User-Agent: $UA" -H "Accept-Encoding: gzip" --compressed "$1" 2>/dev/null; }
+
+          echo "═══════════ 1. ticker → CIK map ═══════════"
+          map=$(get "https://www.sec.gov/files/company_tickers.json")
+          echo "  bytes: $(printf '%s' "$map" | wc -c | tr -d ' ')"
+          echo "  shape of one entry:"
+          printf '%s' "$map" | jq -c 'to_entries[0].value' 2>&1 | sed 's/^/    /'
+          echo "  total companies listed: $(printf '%s' "$map" | jq 'length' 2>/dev/null)"
+
+          cik=$(printf '%s' "$map" | jq -r --arg t "$TICKER" '
+            [to_entries[] | select(.value.ticker == $t)][0].value.cik_str // empty' 2>/dev/null)
+          [ -z "${cik:-}" ] && { echo "::error::$TICKER not found in the CIK map"; exit 1; }
+          padded=$(printf 'CIK%010d' "$cik")
+          echo "  $TICKER → $padded"
+
+          echo ""
+          echo "═══════════ 2. submissions (who and where they are) ═══════════"
+          sub=$(get "https://data.sec.gov/submissions/$padded.json")
+          printf '%s' "$sub" | jq -c '{
+            name, cik, sic, sicDescription, entityType, stateOfIncorporation,
+            tickers, exchanges, fiscalYearEnd,
+            businessAddress: .addresses.business,
+            topLevelKeys: (keys | length)
+          }' 2>&1 | sed 's/^/    /' | head -20
+
+          echo ""
+          echo "═══════════ 3. companyfacts (every figure, every year) ═══════════"
+          facts=$(get "https://data.sec.gov/api/xbrl/companyfacts/$padded.json")
+          echo "  bytes: $(printf '%s' "$facts" | wc -c | tr -d ' ')"
+          echo "  taxonomies: $(printf '%s' "$facts" | jq -rc '.facts | keys' 2>/dev/null)"
+          echo "  us-gaap concepts available: $(printf '%s' "$facts" | jq '.facts["us-gaap"] | length' 2>/dev/null)"
+
+          echo ""
+          echo "  are the concepts the screen needs present?"
+          for c in Assets Liabilities StockholdersEquity AssetsCurrent LiabilitiesCurrent \
+                   CashAndCashEquivalentsAtCarryingValue Revenues RevenueFromContractWithCustomerExcludingAssessedTax \
+                   NetIncomeLoss CommonStockSharesOutstanding EntityCommonStockSharesOutstanding \
+                   LongTermDebtNoncurrent OperatingIncomeLoss NetCashProvidedByUsedInOperatingActivities; do
+            n=$(printf '%s' "$facts" | jq --arg c "$c" '[.facts["us-gaap"][$c] // .facts["dei"][$c] // empty] | length' 2>/dev/null)
+            if [ "${n:-0}" = "0" ]; then echo "    absent  $c"; else echo "    present $c"; fi
+          done
+
+          echo ""
+          echo "  shape of ONE fact (us-gaap/Assets):"
+          printf '%s' "$facts" | jq -c '{
+            label: .facts["us-gaap"].Assets.label,
+            units: (.facts["us-gaap"].Assets.units | keys),
+            entryCount: (.facts["us-gaap"].Assets.units.USD | length),
+            firstEntry: .facts["us-gaap"].Assets.units.USD[0],
+            annualOnly: ([.facts["us-gaap"].Assets.units.USD[] | select(.form == "10-K" and .fp == "FY")] | length)
+          }' 2>&1 | sed 's/^/    /'
+
+          echo ""
+          echo "  annual Assets by fiscal year, as the screen would read them:"
+          printf '%s' "$facts" | jq -r '
+            [.facts["us-gaap"].Assets.units.USD[] | select(.form == "10-K")]
+            | group_by(.fy) | map({fy: .[0].fy, end: (max_by(.end).end), val: (max_by(.end).val)})
+            | sort_by(.fy) | reverse | .[0:12][]
+            | "    \(.fy)  \(.end)  \(.val)"' 2>&1 | head -14
+
+          echo ""
+          echo "═══════════ 4. frames (one concept, EVERY company) ═══════════"
+          # This is what makes a market-wide screen affordable: one request
+          # instead of one per company.
+          for period in CY2025Q2I CY2025Q1I CY2024Q4I; do
+            fr=$(get "https://data.sec.gov/api/xbrl/frames/us-gaap/Assets/USD/$period.json")
+            n=$(printf '%s' "$fr" | jq '.data | length' 2>/dev/null)
+            if [ -n "${n:-}" ] && [ "$n" != "null" ]; then
+              echo "  $period → $n companies"
+              echo "    one entry: $(printf '%s' "$fr" | jq -c '.data[0]' 2>/dev/null)"
+              break
+            else
+              echo "  $period → no data ($(printf '%s' "$fr" | jq -rc '.error // keys' 2>/dev/null | head -c 80))"
+            fi
+          done
+
+          echo ""
+          echo "Done. Everything above is a real response, not a guess at one."
