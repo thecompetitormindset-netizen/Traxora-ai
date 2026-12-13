@@ -1,6 +1,7 @@
 "use client";
 
-import type { Answer } from "./answer";
+import { useState } from "react";
+import type { Answer, Deep, Row } from "./answer";
 
 // One way of drawing an answer, whatever was asked.
 //
@@ -52,25 +53,7 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
 
       {answer.rows && answer.rows.length > 0 && (
         <ul className="an-rows">
-          {answer.rows.map(r => {
-            const inner = (
-              <>
-                <span className="an-row-main">
-                  <span className="an-row-title">{r.title}</span>
-                  {r.subtitle && <span className="an-row-sub">{r.subtitle}</span>}
-                  {r.detail && <span className="an-row-detail">{r.detail}</span>}
-                </span>
-                {r.right && <span className="an-row-right">{r.right}</span>}
-              </>
-            );
-            return (
-              <li key={r.key} className="an-row">
-                {r.href
-                  ? <a href={r.href} target="_blank" rel="noopener noreferrer" className="an-row-link">{inner}</a>
-                  : <div className="an-row-link is-static">{inner}</div>}
-              </li>
-            );
-          })}
+          {answer.rows.map(r => <RowView key={r.key} row={r} />)}
         </ul>
       )}
 
@@ -85,5 +68,111 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
         </p>
       )}
     </article>
+  );
+}
+
+/**
+ * One row, with everything behind it.
+ *
+ * A row that has a breakdown opens it in place rather than sending you
+ * elsewhere: the whole point of asking here was not to end up on another
+ * page. The breakdown was built with the list, so opening it waits for
+ * nothing.
+ */
+function RowView({ row }: { row: Row }) {
+  const [open, setOpen] = useState(false);
+
+  const inner = (
+    <>
+      <span className="an-row-main">
+        <span className="an-row-title">{row.title}</span>
+        {row.subtitle && <span className="an-row-sub">{row.subtitle}</span>}
+        {row.detail && <span className="an-row-detail">{row.detail}</span>}
+      </span>
+      {row.right && <span className="an-row-right">{row.right}</span>}
+      {row.deep && <span className="an-row-chev" aria-hidden="true">{open ? "−" : "+"}</span>}
+    </>
+  );
+
+  if (row.deep) {
+    return (
+      <li className="an-row">
+        <button className="an-row-link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          {inner}
+        </button>
+        {open && <DeepView deep={row.deep} />}
+      </li>
+    );
+  }
+
+  return (
+    <li className="an-row">
+      {row.href
+        ? <a href={row.href} target="_blank" rel="noopener noreferrer" className="an-row-link">{inner}</a>
+        : <div className="an-row-link is-static">{inner}</div>}
+    </li>
+  );
+}
+
+/** The breakdown, drawn the same way every time. */
+function DeepView({ deep }: { deep: Deep }) {
+  return (
+    <div className="an-deep">
+      {deep.sections.map(sec => (
+        <section key={sec.heading} className="an-deep-sec">
+          <h2 className="an-deep-head">{sec.heading}</h2>
+          {sec.blurb && <p className="an-deep-blurb">{sec.blurb}</p>}
+
+          {sec.details && sec.details.length > 0 && (
+            <dl className="an-deep-grid">
+              {sec.details.map(d => (
+                <div key={d.label} className="an-deep-item">
+                  <dt>{d.label}</dt>
+                  <dd>{d.value}</dd>
+                  {d.hint && <p className="an-deep-hint">{d.hint}</p>}
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {sec.points && sec.points.length > 0 && (
+            <ul className="an-deep-points">
+              {sec.points.map(pt => (
+                // A point with no title is a plain sentence: no label, no dash,
+                // nothing in bold. That is how the plain-words reading is
+                // written, and a stray "1. —" in front of each line undoes
+                // the readability it exists for.
+                <li key={pt.title || pt.body}>
+                  {pt.title
+                    ? <>
+                        {pt.href
+                          ? <a href={pt.href} target="_blank" rel="noopener noreferrer"><b>{pt.title}</b></a>
+                          : <b>{pt.title}</b>}
+                        {pt.body && <span> — {pt.body}</span>}
+                      </>
+                    : pt.body}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {sec.table && (
+            <div className="an-deep-tablewrap">
+              <table className="an-deep-table">
+                <thead>
+                  <tr>{sec.table.columns.map(c => <th key={c}>{c}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {sec.table.rows.map((cells, i) => (
+                    <tr key={i}>{cells.map((cell, j) => <td key={j}>{cell ?? "—"}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+              {sec.table.note && <p className="an-deep-hint">{sec.table.note}</p>}
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
   );
 }

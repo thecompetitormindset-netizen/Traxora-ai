@@ -201,16 +201,18 @@ export default function SpotlightPage() {
 
   const search = (
     <>
-      <div className="sl-caret-line">
-        <span className={`sl-typed ${query ? "" : "is-empty"}`}>{query || "ask anything…"}</span>
-        <span className="sl-caret" aria-hidden="true" />
-      </div>
-
+      {/* A real field, not a hidden one with the text mirrored beside it.
+          The mirror looked identical and could not be typed into on a phone:
+          an input that is invisible and ignores pointer events cannot be
+          tapped, so the on-screen keyboard never appeared. */}
       <input
-        ref={inputRef} className="sl-input" value={query}
+        ref={inputRef} className="sl-field" value={query}
         onChange={e => { setQuery(e.target.value); setCursor(0); }}
         onKeyDown={onFieldKey}
-        aria-label="Ask anything" autoComplete="off" spellCheck={false}
+        placeholder="ask anything…"
+        aria-label="Ask anything"
+        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+        enterKeyHint="search" inputMode="search" type="search"
       />
 
       {query.trim() ? (
@@ -254,7 +256,7 @@ export default function SpotlightPage() {
     <PaywallGuard>
       <div className="sl-root">
         {!showingAnswer ? (
-          <div className="sl-void">
+          <div className="sl-void" onClick={() => inputRef.current?.focus()}>
             <p className="sl-brand">traxora</p>
             <p className="sl-promise">ask anything · one line</p>
             {search}
