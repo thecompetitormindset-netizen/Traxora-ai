@@ -35,7 +35,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const errorCode   = searchParams.get("error");
   const errorMsg    = errorCode ? (AUTH_ERRORS[errorCode] ?? AUTH_ERRORS.Default) : null;
-  const callbackUrl = searchParams.get("callbackUrl") ?? "/dashboard";
+  const callbackUrl = searchParams.get("callbackUrl") ?? "/workspace";
   // Read on the first client render rather than corrected after it: the
   // warning about in-app browsers was appearing a beat late, which is the one
   // moment it is useful.

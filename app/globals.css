@@ -2746,3 +2746,24 @@ body::before {
 .workspace-panels main > div[class*="max-w-"] {
   max-width: none;
 }
+
+/* ── A page with no rail ────────────────────────────────────────────────────
+   The body is padded to the left to clear the fixed sidebar, which is right
+   for every page that has one. The one-screen workspace does not, so that
+   padding would leave a 280px band of nothing down the side of it. The class
+   is put on the body by the page itself and taken off when it unmounts. */
+@media (min-width: 1024px) {
+  body.app-mode.no-rail,
+  body.app-mode.sidebar-collapsed.no-rail {
+    padding-left: 0;
+  }
+}
+
+/* A block that was built to fill the screen.
+   Ask AI sizes its column to the viewport, which is right when the chat IS
+   the screen and wrong when it is one block in a stack — it leaves a screen
+   of blank space between the last message and the next section. Capped to a
+   height that still shows a conversation without swallowing the page. */
+.workspace-panels .chat-main-height {
+  height: min(70svh, 44rem);
+}

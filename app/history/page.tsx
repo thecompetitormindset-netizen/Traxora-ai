@@ -445,7 +445,7 @@ export default function HistoryPage() {
                 <div className="bg-[#13112A] border border-[#252345] rounded-2xl p-12 text-center">
                   <p className="text-[#4B5675] text-sm">No AI signals fired yet.</p>
                   <p className="text-[11px] text-[#333368] mt-1.5">BUY/SELL signals fire automatically on the dashboard.</p>
-                  <Link href="/dashboard" className="inline-block mt-4 text-xs text-emerald-400 hover:text-emerald-300 font-medium transition-colors">Go to Dashboard →</Link>
+                  <Link href="/workspace" className="inline-block mt-4 text-xs text-emerald-400 hover:text-emerald-300 font-medium transition-colors">Go to Dashboard →</Link>
                 </div>
               ) : (
                 (() => {

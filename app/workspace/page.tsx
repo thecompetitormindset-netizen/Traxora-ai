@@ -1,39 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import PaywallGuard from "@/app/components/PaywallGuard";
-import Sidebar from "../components/Sidebar";
 import Topbar from "../components/Topbar";
 import { EmbeddedProvider } from "../components/EmbeddedSection";
-import { GROUPS, ALL_SECTIONS, SECTION_BY_ID, OVERLAYS, groupOf, type SectionId } from "./sections";
+import { GROUPS, ALL_SECTIONS, type SectionId } from "./sections";
 
-// Every section of the app on one screen, so using it is not a sequence of
-// page loads.
+// One screen that does everything.
+//
+// No rail, no tabs, no groups to pick between. Every section of the app is a
+// block on this page, in order, and opening one opens it where it sits. There
+// is nowhere to navigate to because there is nowhere else.
 //
 // ── Why it is built this way ─────────────────────────────────────────────────
 //
-// Each section here is the SAME component that serves its own route. Nothing
-// was forked or reimplemented: /dashboard and the Overview panel are one file,
-// so a fix to one is a fix to both and they cannot drift apart. The pages draw
-// their own sidebar and top bar when they are a page; inside this workspace
-// they are told they are a panel and stand down, which is the whole of the
-// change that made this possible.
+// Each block is the SAME component that serves its own route. Nothing was
+// forked or reimplemented: /dashboard and the Overview block are one file, so
+// a fix to one is a fix to both and they cannot drift apart. A page draws its
+// own rail and top bar when it is a page; here it is told it is a panel and
+// draws neither.
 //
-// Panels are loaded when first opened and then kept mounted. Loading all
-// twenty-three at once would fire every fetch in the app on first paint and
-// take a long time to become usable. Unloading them on switch would be worse:
-// a half-typed order, a scroll position and a chosen symbol would be thrown
-// away every time you looked at something else. So a panel you have opened
-// stays alive and hidden, and coming back to it is instant and unchanged.
+// Blocks are built when first opened, and kept after that. Building all
+// twenty-three at once would fire every request in the app before the screen
+// could be used at all — the heaviest pages here each load market data on
+// mount. Tearing one down on collapse would be worse: a half-typed order, a
+// chosen symbol and a scroll position would be thrown away every time
+// something was folded up. So a block you have opened stays built, and folding
+// it away and back costs nothing.
 //
-// The section is kept in the URL so a reload returns to where you were, using
-// replaceState rather than navigation — changing panels is not a page load,
-// and should not add an entry to the back button for every glance.
+// Which blocks are open is remembered, so the screen you arranged is the
+// screen you come back to.
 
 // Imported directly rather than through next/dynamic. These are App Router
 // page modules, and dynamic-importing one asks the client bundler for a chunk
-// it never emitted: the request 500s and the whole workspace fails to
-// hydrate. Static imports resolve through the normal module graph.
+// it never emitted: the request 500s and the whole screen fails to hydrate.
+// Static imports resolve through the normal module graph.
 import P_overview from "../dashboard/page";
 import P_signals from "../analysis/page";
 import P_options from "../options/page";
@@ -84,141 +85,163 @@ const PANELS: Record<SectionId, React.ComponentType> = {
   settings:     P_settings,
 };
 
+/**
+ * What is open when you have never been here before.
+ *
+ * Only the first one. Every other block is a heading you can see and open, and
+ * opening all of them on arrival would mean waiting for the whole app to load
+ * before using any of it.
+ */
+const DEFAULT_OPEN: SectionId[] = ["overview"];
 
-const DEFAULT: SectionId = "overview";
-const STORAGE_KEY = "traxora_workspace_section";
-
-function isSectionId(v: string | null): v is SectionId {
-  return !!v && SECTION_BY_ID.has(v as SectionId);
-}
+const STORAGE_KEY = "traxora_workspace_open";
 
 export default function WorkspacePage() {
-  const [active, setActive] = useState<SectionId>(DEFAULT);
-  // Panels that have ever been opened, and so are mounted and kept alive.
-  const [opened, setOpened] = useState<Set<SectionId>>(() => new Set([DEFAULT]));
+  const [open, setOpen] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
+  // Everything ever opened, which stays built so reopening is instant.
+  const [built, setBuilt] = useState<Set<SectionId>>(() => new Set(DEFAULT_OPEN));
 
-  // Where we were last time. The URL wins over the remembered section, so a
-  // shared link opens what it says rather than what this browser last viewed.
   useEffect(() => {
-    let want: SectionId | null = null;
-    const fromUrl = new URLSearchParams(window.location.search).get("s");
-    if (isSectionId(fromUrl)) want = fromUrl;
-    if (!want) {
-      try {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        if (isSectionId(saved)) want = saved;
-      } catch { /* private browsing; the default is fine */ }
-    }
-    if (want && want !== DEFAULT) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setActive(want);
-      setOpened(prev => new Set(prev).add(want!));
-    }
-  }, []);
-
-  const open = useCallback((id: SectionId) => {
-    setActive(id);
-    setOpened(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
-    try { localStorage.setItem(STORAGE_KEY, id); } catch { /* nothing to do */ }
-    // Not a navigation: switching panels should not fill the back button.
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("s", id);
-      window.history.replaceState(null, "", url.toString());
-    } catch { /* nothing to do */ }
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) return;
+      const ids = (JSON.parse(saved) as string[]).filter(
+        (id): id is SectionId => ALL_SECTIONS.some(s => s.id === id),
+      );
+      if (ids.length === 0) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setOpen(new Set(ids));
+       
+      setBuilt(new Set(ids));
+    } catch {
+      // Private browsing, or something else wrote nonsense here. The default
+      // arrangement is perfectly usable.
+    }
   }, []);
 
-  const activeGroup = useMemo(() => groupOf(active) ?? GROUPS[0], [active]);
-  const section = SECTION_BY_ID.get(active)!;
+  // The body is padded to the left to clear the fixed rail that every other
+  // page has. This page has none, so that padding would leave an empty band
+  // down the side of it. Taken off again on the way out, so the pages that do
+  // have a rail still get their space.
+  useEffect(() => {
+    document.body.classList.add("no-rail");
+    return () => document.body.classList.remove("no-rail");
+  }, []);
+
+  const remember = useCallback((ids: Set<SectionId>) => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...ids])); } catch { /* nothing to do */ }
+  }, []);
+
+  const toggle = useCallback((id: SectionId) => {
+    setOpen(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      remember(next);
+      return next;
+    });
+    setBuilt(prev => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, [remember]);
+
+  const setAll = useCallback((wantOpen: boolean) => {
+    if (!wantOpen) {
+      const none = new Set<SectionId>();
+      setOpen(none);
+      remember(none);
+      return;
+    }
+    const all = new Set(ALL_SECTIONS.map(s => s.id));
+    setOpen(all);
+    setBuilt(all);
+    remember(all);
+  }, [remember]);
 
   return (
     <PaywallGuard>
-      <div className="flex min-h-screen text-[#F1F5F9]">
-        <Sidebar />
-        {/* A div, not a main: the panel on screen brings its own main element,
-            and a document may only expose one. Hidden panels are removed from
-            the accessibility tree with `hidden`, so exactly one is ever
-            exposed — the one being looked at. */}
-        <div className="app-ambient min-w-0 flex-1 p-4 sm:p-6 xl:p-8 !pb-36">
-          <Topbar />
+      {/* No rail. The page is the whole app, and there is nothing to navigate
+          to, so there is nothing to navigate with. */}
+      <div className="app-ambient min-h-screen p-4 sm:p-6 xl:p-8 !pb-36">
+        <Topbar />
 
-          <div className="mx-auto w-full max-w-[1600px]">
-            {/* Groups. Twenty-three tabs in one row is not easier than twenty-three
-                pages; two levels keeps any section two clicks away at most. */}
-            <nav aria-label="Section groups" className="mt-4 flex flex-wrap gap-2">
-              {GROUPS.map(g => {
-                const on = g.id === activeGroup.id;
-                return (
-                  <button
-                    key={g.id}
-                    onClick={() => open(g.sections[0].id)}
-                    aria-current={on ? "true" : undefined}
-                    className="rounded-full px-4 py-2 text-sm font-semibold transition"
-                    style={on
-                      ? { background: "var(--nav-active-bg)", color: "var(--accent)", boxShadow: "inset 0 0 0 1px var(--accent)" }
-                      : { background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
-                  >
-                    {g.label}
-                  </button>
-                );
-              })}
+        <div className="mx-auto w-full max-w-[1600px]">
+          <div className="mt-4 mb-2 flex items-center justify-end gap-2 text-sm">
+            <button
+              onClick={() => setAll(true)}
+              className="rounded-lg px-3 py-1.5 transition"
+              style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+            >
+              Open everything
+            </button>
+            <button
+              onClick={() => setAll(false)}
+              className="rounded-lg px-3 py-1.5 transition"
+              style={{ background: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+            >
+              Fold it all away
+            </button>
+          </div>
 
-              <span className="mx-1 hidden w-px self-stretch bg-white/10 sm:block" aria-hidden="true" />
-
-              {/* These two are overlays everywhere in the app, so here too. */}
-              {OVERLAYS.map(o => (
-                <button
-                  key={o.event}
-                  onClick={() => window.dispatchEvent(new Event(o.event))}
-                  title={o.hint}
-                  className="rounded-full px-4 py-2 text-sm transition"
-                  style={{ border: "1px solid var(--bg-elevated)", color: "var(--text-secondary)" }}
+          <div className="workspace-panels space-y-2">
+            {GROUPS.map(group => (
+              <section key={group.id} aria-label={group.label}>
+                {/* A caption, not a control. It tells you where you are on the
+                    page; it is not another thing to click through. */}
+                <h2
+                  className="mt-6 mb-2 px-1 text-xs font-semibold uppercase tracking-[0.12em]"
+                  style={{ color: "var(--text-secondary)" }}
                 >
-                  {o.label}
-                </button>
-              ))}
-            </nav>
+                  {group.label}
+                </h2>
 
-            {/* Sections within the group. */}
-            <nav aria-label="Sections" className="mt-3 flex gap-1 overflow-x-auto pb-1">
-              {activeGroup.sections.map(s => {
-                const on = s.id === active;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => open(s.id)}
-                    aria-current={on ? "page" : undefined}
-                    className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition ${on ? "font-semibold" : ""}`}
-                    style={on
-                      ? { background: "var(--nav-active-bg)", color: "var(--accent)" }
-                      : { color: "var(--text-secondary)" }}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
-            </nav>
+                {group.sections.map(s => {
+                  const isOpen = open.has(s.id);
+                  const Panel = PANELS[s.id];
+                  return (
+                    <div
+                      key={s.id}
+                      className="mb-2 overflow-hidden rounded-xl"
+                      style={{ border: "1px solid var(--mx-line, rgba(127,127,127,0.18))" }}
+                    >
+                      <button
+                        onClick={() => toggle(s.id)}
+                        aria-expanded={isOpen}
+                        aria-controls={`block-${s.id}`}
+                        className="flex w-full items-center gap-3 px-4 py-3 text-left transition"
+                        style={{ background: isOpen ? "var(--nav-active-bg)" : "transparent" }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="shrink-0 text-xs transition-transform"
+                          style={{
+                            color: "var(--text-secondary)",
+                            transform: isOpen ? "rotate(90deg)" : "none",
+                          }}
+                        >
+                          ▶
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold" style={isOpen ? { color: "var(--accent)" } : undefined}>
+                            {s.label}
+                          </span>
+                          <span className="block text-sm" style={{ color: "var(--text-secondary)" }}>
+                            {s.blurb}
+                          </span>
+                        </span>
+                      </button>
 
-            <p className="mt-4 text-sm" style={{ color: "var(--text-secondary)" }}>
-              {section.blurb}{" "}
-              <a href={section.route} className="underline underline-offset-2">Open on its own</a>
-            </p>
-
-            {/* Every panel ever opened stays mounted. Hidden with the `hidden`
-                attribute rather than unmounted, so a half-typed order or a
-                scroll position survives looking at something else. */}
-            <div className="workspace-panels mt-4">
-              {ALL_SECTIONS.filter(s => opened.has(s.id)).map(s => {
-                const Panel = PANELS[s.id];
-                return (
-                  <div key={s.id} hidden={s.id !== active} aria-hidden={s.id !== active}>
-                    <EmbeddedProvider>
-                      <Panel />
-                    </EmbeddedProvider>
-                  </div>
-                );
-              })}
-            </div>
+                      {/* Built on first open and kept afterwards, so folding
+                          away never costs you what you had typed or chosen. */}
+                      {built.has(s.id) && (
+                        <div id={`block-${s.id}`} hidden={!isOpen} className="px-2 pb-4 sm:px-4">
+                          <EmbeddedProvider>
+                            <Panel />
+                          </EmbeddedProvider>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
           </div>
         </div>
       </div>

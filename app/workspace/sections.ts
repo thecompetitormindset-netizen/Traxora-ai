@@ -43,14 +43,14 @@ export const GROUPS: Group[] = [
     sections: [
       { id: "markets",      label: "Market",     blurb: "Indices, sectors and the shape of the session.",            route: "/market" },
       { id: "stocks",       label: "Stocks",     blurb: "Search any listed company or coin.",                        route: "/explore" },
+      { id: "value",        label: "Undervalued", blurb: "Cheap against their own audited filings — and why.",        route: "/value" },
+      { id: "earnings",     label: "Earnings",   blurb: "Who reports, when, and what is expected.",                  route: "/earnings" },
+      { id: "news",         label: "News",       blurb: "Headlines, with the ticker they concern.",                   route: "/news" },
       { id: "futures",      label: "Futures",    blurb: "Contracts, roll dates and what each one controls.",          route: "/futures" },
       { id: "sports",       label: "Sports",     blurb: "Games, lineups, box scores and the market's line.",         route: "/sports" },
-      { id: "earnings",     label: "Earnings",   blurb: "Who reports, when, and what is expected.",                  route: "/earnings" },
       { id: "listings",     label: "New listings", blurb: "Companies arriving on the market.",                       route: "/ipo" },
-      { id: "news",         label: "News",       blurb: "Headlines, with the ticker they concern.",                   route: "/news" },
       { id: "mood",         label: "Market mood", blurb: "Whether the market is fearful or complacent.",             route: "/market-sentiment" },
       { id: "companies",    label: "Top companies", blurb: "The large caps, by sector.",                             route: "/top-companies" },
-      { id: "value",        label: "Undervalued", blurb: "Cheap against their own audited filings — and why.",        route: "/value" },
     ],
   },
   {

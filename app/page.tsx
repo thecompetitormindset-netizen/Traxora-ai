@@ -172,7 +172,7 @@ function Bento() {
 
 export default function HomePage() {
   const router = useRouter();
-  const launch = () => router.push("/dashboard");
+  const launch = () => router.push("/workspace");
   const primaryLabel = "Open dashboard";
 
   return (
