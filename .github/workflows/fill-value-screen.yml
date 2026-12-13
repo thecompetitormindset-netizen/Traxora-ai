@@ -20,7 +20,7 @@ on:
         required: true
         default: "https://traxora-ai.vercel.app"
       calls:
-        description: "Maximum calls to make (each reads a batch of companies)"
+        description: "Maximum calls to make (each reads a batch of about ten companies)"
         required: true
         default: "40"
   schedule:
@@ -35,7 +35,11 @@ concurrency:
 jobs:
   fill:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Long enough for one run to read the whole universe rather than a slice.
+    # A workflow cannot re-dispatch itself — GitHub refuses to let a run
+    # triggered by GITHUB_TOKEN start another, so chaining is not an option —
+    # and the alternative is somebody pressing the button eight times.
+    timeout-minutes: 350
     steps:
       - name: Read filings until the universe is covered
         env:
@@ -64,6 +68,7 @@ jobs:
 
           answered=0
           screened_total=0
+          empty=0
 
           for i in $(seq 1 "$MAX"); do
             rc=0
@@ -112,6 +117,20 @@ jobs:
             r=$(printf '%s' "$json" | jq -r '.remaining // "?"')
             screened_total=$((screened_total + s))
             echo "  call $i: read $s, failed $f, $r still to read"
+
+            # Nothing read and nothing failed means the batch came back empty,
+            # which is not progress however many times it is repeated. Two in
+            # a row and the run would otherwise spin out its whole budget
+            # reporting success.
+            if [ "$s" = "0" ] && [ "$f" = "0" ]; then
+              empty=$((empty + 1))
+              if [ "$empty" -ge 3 ]; then
+                echo "::warning::Three batches in a row read nothing. Stopping rather than spinning."
+                break
+              fi
+            else
+              empty=0
+            fi
 
             # SEC asks callers to stay well under ten requests a second. The
             # deployment paces itself within a batch; this paces the batches.
