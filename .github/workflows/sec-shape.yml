@@ -48,16 +48,76 @@ jobs:
         env:
           # `inputs` is empty on a pull_request run, so a default is needed.
           TICKER: ${{ inputs.ticker || 'AAPL' }}
+          # SEC asks callers to identify themselves with a contact address.
+          # It comes from a repository variable rather than this file so that
+          # no personal address is committed to a public repository. Unset is
+          # fine: the probe then reports which forms work without one.
+          SEC_CONTACT: ${{ vars.SEC_CONTACT }}
         run: |
           set -uo pipefail
 
-          # EDGAR's fair-access policy asks every caller to identify itself.
-          # A real contact address belongs here in production; this names the
-          # tool and the repository, which is enough for a one-off probe and
-          # puts nobody's personal address in a public log.
-          UA="Traxora research probe (github.com/thecompetitormindset-netizen/Traxora-ai)"
-          get() { curl -sS --max-time 45 -H "User-Agent: $UA" -H "Accept-Encoding: gzip" --compressed "$1" 2>/dev/null; }
+          # EDGAR's fair-access policy asks every caller to identify itself in
+          # the User-Agent, and refuses callers it considers undeclared — with
+          # a 200 and an HTML page, not an error status. A parser reading that
+          # page sees "no companies" rather than "we were turned away", which
+          # is the failure mode this whole probe exists to prevent.
+          #
+          # So the first thing to establish is which User-Agent form actually
+          # gets served. Nothing below is worth reading until one does.
+          CONTACT="${SEC_CONTACT:-}"
+          rm -f /tmp/working-ua
 
+          echo "═══════════ 0. which User-Agent does SEC serve? ═══════════"
+          probe_ua() {
+            local label="$1" ua="$2"
+            local body code
+            body=$(curl -sSL --max-time 45 -H "User-Agent: $ua" --compressed \
+                     -w '\n%{http_code}' "https://www.sec.gov/files/company_tickers.json" 2>/dev/null)
+            code=$(printf '%s' "$body" | tail -n1)
+            body=$(printf '%s' "$body" | sed '$d')
+            local bytes n
+            bytes=$(printf '%s' "$body" | wc -c | tr -d ' ')
+            n=$(printf '%s' "$body" | jq 'length' 2>/dev/null)
+            if [ -n "${n:-}" ] && [ "$n" != "null" ] && [ "$n" -gt 1000 ] 2>/dev/null; then
+              echo "  SERVED   $label — HTTP $code, $bytes bytes, $n companies"
+              printf '%s' "$ua" > /tmp/working-ua
+              return 0
+            fi
+            echo "  refused  $label — HTTP $code, $bytes bytes, not usable JSON"
+            echo "           what came back instead:"
+            printf '%s' "$body" | tr -s ' \n' ' ' | head -c 320 | sed 's/^/             /'
+            echo ""
+            return 1
+          }
+
+          # In increasing order of what SEC's policy asks for. The last two need
+          # a contact address, which comes from a repository variable so that
+          # nobody's personal address is hardcoded in a public file.
+          probe_ua "tool and repository only" \
+            "Traxora research probe (github.com/thecompetitormindset-netizen/Traxora-ai)" || true
+          probe_ua "a plain browser string" \
+            "Mozilla/5.0 (compatible; Traxora/1.0; +https://github.com/thecompetitormindset-netizen/Traxora-ai)" || true
+          if [ -n "$CONTACT" ]; then
+            probe_ua "name and contact, as the policy asks" "Traxora $CONTACT" || true
+            probe_ua "name, contact and URL" \
+              "Traxora/1.0 ($CONTACT; +https://github.com/thecompetitormindset-netizen/Traxora-ai)" || true
+          else
+            echo "  skipped  contact-address forms — no SEC_CONTACT repository variable is set"
+          fi
+
+          if [ ! -s /tmp/working-ua ]; then
+            echo ""
+            echo "::error::SEC served none of these User-Agent forms. Everything below would"
+            echo "::error::be parsed from a rejection page, so the probe stops here rather"
+            echo "::error::than printing shapes that are not really EDGAR's."
+            exit 1
+          fi
+          UA=$(cat /tmp/working-ua)
+          echo ""
+          echo "  using: $UA"
+          get() { curl -sSL --max-time 45 -H "User-Agent: $UA" --compressed "$1" 2>/dev/null; }
+
+          echo ""
           echo "═══════════ 1. ticker → CIK map ═══════════"
           map=$(get "https://www.sec.gov/files/company_tickers.json")
           echo "  bytes: $(printf '%s' "$map" | wc -c | tr -d ' ')"
