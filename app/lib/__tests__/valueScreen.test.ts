@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  ratio, less, median, cagr, valuation, reasons, warnings, score, assess,
+  ratio, less, median, cagr, valuation, reasons, warnings, assess,
   fmtMoney, placeOf, coverage,
   type Company, type FiscalYear,
 } from "../valueScreen";
