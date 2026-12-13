@@ -1,0 +1,102 @@
+# Does the live deployment actually work?
+#
+# This sandbox cannot reach the deployment and the deployment is the only
+# place the answer means anything — keys, network and data all differ from
+# anywhere else. So the runner asks it, and prints what it says.
+#
+# Read-only. It asks two questions:
+#
+#   Can Ask AI answer, and which provider answers it?
+#   Can the value screen read audited filings from SEC EDGAR?
+#
+# Both routes report names and booleans only. No key value is ever returned.
+
+name: Check the deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "Deployment to ask"
+        required: true
+        default: "https://traxora-ai.vercel.app"
+  pull_request:
+    paths:
+      - ".github/workflows/check-deployment.yml"
+      - "app/api/health/ai/route.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-deployment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the deployment
+        env:
+          SITE: ${{ inputs.site || 'https://traxora-ai.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -uo pipefail
+
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::CRON_SECRET is not set in this repository's secrets."
+            exit 1
+          fi
+
+          site="${SITE%/}"
+          failures=0
+
+          # The secret goes in a header, never the URL: a URL ends up in logs.
+          ask() {
+            local path="$1" label="$2"
+            echo "═══════════ $label ═══════════"
+            local rc=0 body code json
+            body=$(curl -sS --max-time 90 \
+                     -H "Authorization: Bearer $CRON_SECRET" \
+                     -w '\n%{http_code}' "$site$path") || rc=$?
+
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::Could not reach $site$path (curl exit $rc)."
+              echo "  Exit 6 is a name that does not resolve and 7 a refused connection —"
+              echo "  both mean the site URL is wrong, not that the deployment is unwell."
+              failures=$((failures + 1))
+              return
+            fi
+
+            code=$(printf '%s' "$body" | tail -n1)
+            json=$(printf '%s' "$body" | sed '$d')
+            echo "  HTTP $code"
+
+            if [ "$code" = "404" ]; then
+              echo "::error::No such route. Production is running code from before this change."
+              failures=$((failures + 1))
+              return
+            fi
+            if [ "$code" = "401" ]; then
+              echo "::error::Not authorised. CRON_SECRET here does not match the deployment's."
+              failures=$((failures + 1))
+              return
+            fi
+
+            printf '%s' "$json" | jq . 2>/dev/null || printf '%s\n' "$json"
+            [ "$code" = "200" ] || failures=$((failures + 1))
+            echo ""
+          }
+
+          ask "/api/health/ai" "Ask AI"
+          ask "/api/health/sec?ticker=AAPL" "Audited filings (SEC EDGAR)"
+
+          echo "═══════════ the short version ═══════════"
+          if [ "$failures" -eq 0 ]; then
+            echo "  Both work."
+          else
+            echo "::error::$failures of 2 checks failed. The output above says what each one answered."
+            echo "  A failure here is a real failure on the live site, not a problem with this run."
+            exit 1
+          fi
