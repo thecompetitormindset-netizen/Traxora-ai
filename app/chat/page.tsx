@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import Sidebar from "@/app/components/Sidebar";
 import Topbar from "@/app/components/Topbar";
 import PaywallGuard from "@/app/components/PaywallGuard";
@@ -114,7 +115,7 @@ function TypingIndicator() {
 const STORAGE_KEY = "traxora_chat_history";
 const MAX_STORED  = 40;
 
-export default function ChatPage() {
+function ChatInner() {
   const [messages, setMessages]     = useState<Message[]>([]);
   const [input,    setInput]        = useState("");
   const [loading,  setLoading]      = useState(false);
@@ -124,6 +125,18 @@ export default function ChatPage() {
   const [detail,   setDetail]       = useState<string[] | null>(null);
   const bottomRef  = useRef<HTMLDivElement>(null);
   const inputRef   = useRef<HTMLTextAreaElement>(null);
+
+  // A question asked from the main screen arrives in the URL.
+  //
+  // The spotlight is the only way into this app, so a question typed there has
+  // to reach the conversation somehow. It is carried as ?ask=, with ?asked= to
+  // distinguish one asking from the next — without it, asking the same
+  // question twice would leave the URL unchanged and the second one would
+  // silently do nothing.
+  const searchParams = useSearchParams();
+  const askedParam = searchParams.get("ask");
+  const askedAt    = searchParams.get("asked");
+  const lastAsked  = useRef<string | null>(null);
 
   // Restore history from sessionStorage
   useEffect(() => {
@@ -149,7 +162,7 @@ export default function ChatPage() {
     setInput("");
     setError("");
 
-    // eslint-disable-next-line react-hooks/purity -- timestamps the message the user just sent; this is a submit handler, not render
+     
     const userMsg: Message = { role: "user", content: trimmed, ts: Date.now() };
     const next = [...messages, userMsg];
     setMessages(next);
@@ -174,7 +187,7 @@ export default function ChatPage() {
       }
       setDetail(null);
 
-      // eslint-disable-next-line react-hooks/purity -- timestamps the reply as it arrives; this runs after an await, not during render
+       
       const aiMsg: Message = { role: "assistant", content: data.text, ts: Date.now() };
       const final = [...next, aiMsg];
       setMessages(final);
@@ -186,6 +199,20 @@ export default function ChatPage() {
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }
+
+  useEffect(() => {
+    const text = (askedParam ?? "").trim();
+    if (!text) return;
+    const token = `${askedAt ?? ""}:${text}`;
+    if (lastAsked.current === token) return;
+    lastAsked.current = token;
+    void send(text);
+    // send() is redefined every render and depending on it would re-ask on
+    // every keystroke elsewhere in the page; the token guard is what makes
+    // this run exactly once per asking.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedParam, askedAt]);
+
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); }
@@ -301,5 +328,18 @@ export default function ChatPage() {
         </main>
       </div>
     </PaywallGuard>
+  );
+}
+
+/**
+ * useSearchParams has to sit inside a Suspense boundary, or Next cannot
+ * prerender this route at all — the build fails outright rather than
+ * degrading, which is how this was caught.
+ */
+export default function ChatPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen" aria-busy="true" />}>
+      <ChatInner />
+    </Suspense>
   );
 }

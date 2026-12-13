@@ -126,6 +126,12 @@ function subsequence(text: string, q: string): boolean {
  */
 type SymbolHit = { symbol: string; name: string; type: string; exchange?: string };
 
+/** The three things one line of type can mean. */
+type Choice =
+  | { kind: "section"; section: Section }
+  | { kind: "symbol"; hit: SymbolHit }
+  | { kind: "ask"; text: string };
+
 /** Looks enough like a ticker to be worth asking the server about. */
 const COULD_BE_SYMBOL = /^[A-Za-z0-9.\-]{1,12}$/;
 
@@ -150,17 +156,34 @@ export default function SpotlightPage() {
   const sectionHits = useMemo(() => rank(ALL_SECTIONS, query), [query]);
   const showing = query.trim().length > 0;
 
-  // Sections first, then symbols. Sections are a closed set of twenty-three
-  // words you already know; a ticker is a guess at a database. Putting the
-  // certain answers above the speculative ones means Enter does the expected
-  // thing far more often than not.
-  const choices = useMemo(
-    () => [
+  /**
+   * What the line can do, in the order it offers them.
+   *
+   * Three kinds of answer share one input: a section, a company, or a
+   * question. Sections are a closed set of twenty-three words you already
+   * know and a ticker is a guess at a database, so the certain answers come
+   * above the speculative ones.
+   *
+   * A question goes first when the text reads like one — more than a word, or
+   * ending in a question mark. "practice" opens Practice; "how much should I
+   * risk on one trade?" asks. That single rule is what lets one line mean
+   * both without the reader having to learn a syntax.
+   */
+  const choices = useMemo(() => {
+    const q = query.trim();
+    if (!q) return [];
+
+    const ask = { kind: "ask" as const, text: q };
+    const found = [
       ...sectionHits.slice(0, 5).map(s => ({ kind: "section" as const, section: s })),
       ...symbols.slice(0, 5).map(h => ({ kind: "symbol" as const, hit: h })),
-    ],
-    [sectionHits, symbols],
-  );
+    ];
+
+    const readsLikeAQuestion = /\s/.test(q) || q.endsWith("?") || q.length > 14;
+    // With nothing else to offer, asking is the only sensible answer.
+    if (found.length === 0 || readsLikeAQuestion) return [ask, ...found];
+    return [...found, ask];
+  }, [query, sectionHits, symbols]);
 
   // The body is padded to the left to clear the rail every other page has.
   // There is no rail here, so that padding would leave an empty band.
@@ -252,10 +275,27 @@ export default function SpotlightPage() {
     open("signals");
   }, [router, open]);
 
-  const choose = useCallback((c: { kind: "section"; section: Section } | { kind: "symbol"; hit: SymbolHit }) => {
+  /**
+   * Ask a question, without leaving the screen.
+   *
+   * The same trick as a symbol: the question goes into the URL and the Ask AI
+   * panel reads it and sends it. `asked` is a timestamp so that asking the
+   * same question twice is two askings — without it the URL would not change
+   * and the second one would do nothing.
+   */
+  const openQuestion = useCallback((text: string) => {
+    router.replace(
+      `/workspace?ask=${encodeURIComponent(text)}&asked=${Date.now()}`,
+      { scroll: false },
+    );
+    open("ask");
+  }, [router, open]);
+
+  const choose = useCallback((c: Choice) => {
     if (c.kind === "section") open(c.section.id);
-    else openSymbol(c.hit.symbol);
-  }, [open, openSymbol]);
+    else if (c.kind === "symbol") openSymbol(c.hit.symbol);
+    else openQuestion(c.text);
+  }, [open, openSymbol, openQuestion]);
 
   const toVoid = useCallback(() => {
     setActive(null);
@@ -373,12 +413,10 @@ export default function SpotlightPage() {
       {showing ? (
         <div className="sl-results" role="listbox" aria-label="Matches">
           {choices.length === 0 ? (
-            <p className="sl-none">
-              {lookingUp ? "Looking…" : lookupFailed ?? "Nothing is called that."}
-            </p>
+            <p className="sl-none">{lookingUp ? "Looking…" : "Type anything."}</p>
           ) : choices.map((c, i) => (
             <button
-              key={c.kind === "section" ? c.section.id : `sym-${c.hit.symbol}`}
+              key={c.kind === "section" ? c.section.id : c.kind === "symbol" ? `sym-${c.hit.symbol}` : "ask"}
               role="option"
               aria-selected={i === cursor}
               data-active={i === cursor}
@@ -388,13 +426,18 @@ export default function SpotlightPage() {
             >
               <span>
                 <span className="sl-hit-name">
-                  {c.kind === "section" ? c.section.label : c.hit.symbol}
+                  {c.kind === "section" ? c.section.label
+                    : c.kind === "symbol" ? c.hit.symbol
+                    : `Ask: ${c.text}`}
                 </span>
                 <span className="sl-hit-blurb">
-                  {c.kind === "section" ? c.section.blurb : c.hit.name}
+                  {c.kind === "section" ? c.section.blurb
+                    : c.kind === "symbol" ? c.hit.name
+                    : "Put the question to Ask AI and get an answer here."}
                 </span>
               </span>
               {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
+              {c.kind === "ask" && <span className="sl-hit-tag">ask ai</span>}
               <span className="sl-hit-key">enter</span>
             </button>
           ))}
@@ -429,7 +472,7 @@ export default function SpotlightPage() {
                 whole interface. */}
             <p className="sl-brand">traxora</p>
             <p className="sl-promise">
-              every market, one line away
+              ask anything · find anything · one line
             </p>
             {search}
           </div>
