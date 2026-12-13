@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import PaywallGuard from "@/app/components/PaywallGuard";
+import { scopedKey } from "../lib/userState";
 import { EmbeddedProvider } from "../components/EmbeddedSection";
 import { ALL_SECTIONS, type Section, type SectionId } from "./sections";
 
@@ -115,6 +117,18 @@ function subsequence(text: string, q: string): boolean {
   return i === q.length;
 }
 
+/**
+ * A company or coin, as /api/search returns it.
+ *
+ * The same endpoint the old top bar used, so one query serves both and a
+ * symbol found here is the symbol every other part of the app would have
+ * found.
+ */
+type SymbolHit = { symbol: string; name: string; type: string; exchange?: string };
+
+/** Looks enough like a ticker to be worth asking the server about. */
+const COULD_BE_SYMBOL = /^[A-Za-z0-9.\-]{1,12}$/;
+
 export default function SpotlightPage() {
   /** The section filling the screen, or null for the void. */
   const [active, setActive] = useState<SectionId | null>(null);
@@ -124,11 +138,29 @@ export default function SpotlightPage() {
   const [searching, setSearching] = useState(true);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
+  /** Companies and coins matching what has been typed. */
+  const [symbols, setSymbols] = useState<SymbolHit[]>([]);
+  const [lookingUp, setLookingUp] = useState(false);
+  /** Set when the company lookup failed, as opposed to finding nothing. */
+  const [lookupFailed, setLookupFailed] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
-  const hits = useMemo(() => rank(ALL_SECTIONS, query), [query]);
+  const sectionHits = useMemo(() => rank(ALL_SECTIONS, query), [query]);
   const showing = query.trim().length > 0;
+
+  // Sections first, then symbols. Sections are a closed set of twenty-three
+  // words you already know; a ticker is a guess at a database. Putting the
+  // certain answers above the speculative ones means Enter does the expected
+  // thing far more often than not.
+  const choices = useMemo(
+    () => [
+      ...sectionHits.slice(0, 5).map(s => ({ kind: "section" as const, section: s })),
+      ...symbols.slice(0, 5).map(h => ({ kind: "symbol" as const, hit: h })),
+    ],
+    [sectionHits, symbols],
+  );
 
   // The body is padded to the left to clear the rail every other page has.
   // There is no rail here, so that padding would leave an empty band.
@@ -163,6 +195,67 @@ export default function SpotlightPage() {
     setCursor(0);
     try { localStorage.setItem(STORAGE_KEY, id); } catch { /* nothing to do */ }
   }, []);
+
+  // Ask the server what companies and coins match, debounced so a word typed
+  // at speed costs one request rather than one per letter.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || !COULD_BE_SYMBOL.test(q)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clears the symbol list when the query stops looking like a ticker
+      setSymbols([]);
+       
+      setLookingUp(false);
+      return;
+    }
+    let live = true;
+    setLookingUp(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data: unknown = await res.json();
+        if (!live) return;
+        if (Array.isArray(data)) {
+          setSymbols((data as SymbolHit[]).filter(d => d?.symbol));
+          setLookupFailed(null);
+        } else {
+          // Could not ask, which is not the same as nothing being there. The
+          // sections stay on screen regardless — a company lookup failing is
+          // no reason to stop offering the twenty-three things that exist.
+          setSymbols([]);
+          const detail = (data as { detail?: string })?.detail;
+          setLookupFailed(detail ?? "Companies could not be looked up just now.");
+        }
+      } catch {
+        if (live) { setSymbols([]); setLookupFailed("Companies could not be looked up just now."); }
+      } finally {
+        if (live) setLookingUp(false);
+      }
+    }, 280);
+    return () => { live = false; clearTimeout(timer); };
+  }, [query]);
+
+  /**
+   * Open a company in Signals, without leaving this screen.
+   *
+   * The Signals panel reads its symbol from the URL and reacts when it
+   * changes, so replacing the query is enough: no navigation, nothing
+   * remounts, and the panel simply changes what it is about.
+   */
+  const openSymbol = useCallback((symbol: string) => {
+    try {
+      const key = scopedKey("recent_symbols");
+      const prev: string[] = JSON.parse(localStorage.getItem(key) ?? "[]");
+      localStorage.setItem(key, JSON.stringify([symbol, ...prev.filter(s => s !== symbol)].slice(0, 8)));
+    } catch { /* the lookup still works without a history */ }
+
+    router.replace(`/workspace?symbol=${encodeURIComponent(symbol)}`, { scroll: false });
+    open("signals");
+  }, [router, open]);
+
+  const choose = useCallback((c: { kind: "section"; section: Section } | { kind: "symbol"; hit: SymbolHit }) => {
+    if (c.kind === "section") open(c.section.id);
+    else openSymbol(c.hit.symbol);
+  }, [open, openSymbol]);
 
   const toVoid = useCallback(() => {
     setActive(null);
@@ -226,11 +319,11 @@ export default function SpotlightPage() {
           setCursor(0);
         } else if (e.key === "Enter") {
           e.preventDefault();
-          const pick = hits[cursor];
-          if (pick) open(pick.id);
+          const pick = choices[cursor];
+          if (pick) choose(pick);
         } else if (e.key === "ArrowDown") {
           e.preventDefault();
-          setCursor(c => Math.min(c + 1, hits.length - 1));
+          setCursor(c => Math.min(c + 1, choices.length - 1));
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
           setCursor(c => Math.max(c - 1, 0));
@@ -239,7 +332,7 @@ export default function SpotlightPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [searching, active, toVoid, hits, cursor, open]);
+  }, [searching, active, toVoid, choices, cursor, choose]);
 
   // Keep the (invisible) field focused whenever the search is up, so every
   // keystroke lands somewhere real rather than being simulated.
@@ -248,12 +341,12 @@ export default function SpotlightPage() {
   }, [searching, query]);
 
   const onFieldKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); setCursor(c => Math.min(c + 1, hits.length - 1)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setCursor(c => Math.min(c + 1, choices.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setCursor(c => Math.max(c - 1, 0)); }
     else if (e.key === "Enter") {
       e.preventDefault();
-      const pick = hits[cursor];
-      if (pick) open(pick.id);
+      const pick = choices[cursor];
+      if (pick) choose(pick);
     }
   };
 
@@ -279,25 +372,36 @@ export default function SpotlightPage() {
 
       {showing ? (
         <div className="sl-results" role="listbox" aria-label="Matches">
-          {hits.length === 0 ? (
-            <p className="sl-none">Nothing is called that.</p>
-          ) : hits.slice(0, 7).map((s, i) => (
+          {choices.length === 0 ? (
+            <p className="sl-none">
+              {lookingUp ? "Looking…" : lookupFailed ?? "Nothing is called that."}
+            </p>
+          ) : choices.map((c, i) => (
             <button
-              key={s.id}
+              key={c.kind === "section" ? c.section.id : `sym-${c.hit.symbol}`}
               role="option"
               aria-selected={i === cursor}
               data-active={i === cursor}
               className="sl-hit"
               onMouseEnter={() => setCursor(i)}
-              onClick={() => open(s.id)}
+              onClick={() => choose(c)}
             >
               <span>
-                <span className="sl-hit-name">{s.label}</span>
-                <span className="sl-hit-blurb">{s.blurb}</span>
+                <span className="sl-hit-name">
+                  {c.kind === "section" ? c.section.label : c.hit.symbol}
+                </span>
+                <span className="sl-hit-blurb">
+                  {c.kind === "section" ? c.section.blurb : c.hit.name}
+                </span>
               </span>
+              {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
               <span className="sl-hit-key">enter</span>
             </button>
           ))}
+          {lookingUp && choices.length > 0 && <p className="sl-looking">looking for companies…</p>}
+          {!lookingUp && lookupFailed && choices.length > 0 && (
+            <p className="sl-looking">{lookupFailed}</p>
+          )}
         </div>
       ) : (
         // Not a menu: these are the words you can type, shown so nobody has
@@ -319,7 +423,16 @@ export default function SpotlightPage() {
     <PaywallGuard>
       <div className="sl-root">
         {active === null ? (
-          <div className="sl-void">{search}</div>
+          <div className="sl-void">
+            {/* The first thing anyone sees. One word of identity and one line
+                saying what the screen is for — then the caret, which is the
+                whole interface. */}
+            <p className="sl-brand">traxora</p>
+            <p className="sl-promise">
+              every market, one line away
+            </p>
+            {search}
+          </div>
         ) : (
           <>
             {/* Every section ever opened stays mounted; only one is shown. A
