@@ -27,6 +27,13 @@ on:
         description: "Ticker to inspect in detail"
         required: true
         default: "AAPL"
+  # Also on a change to this file, so the shapes can be checked from a pull
+  # request. `workflow_dispatch` only works once a workflow is on the default
+  # branch, and the whole point is to learn the shapes BEFORE writing the
+  # parser — which means before the parser's branch merges.
+  pull_request:
+    paths:
+      - ".github/workflows/sec-shape.yml"
 
 concurrency:
   group: sec-shape
@@ -39,7 +46,8 @@ jobs:
     steps:
       - name: Ask EDGAR what it sends
         env:
-          TICKER: ${{ inputs.ticker }}
+          # `inputs` is empty on a pull_request run, so a default is needed.
+          TICKER: ${{ inputs.ticker || 'AAPL' }}
         run: |
           set -uo pipefail
 
@@ -122,6 +130,64 @@ jobs:
             else
               echo "  $period → no data ($(printf '%s' "$fr" | jq -rc '.error // keys' 2>/dev/null | head -c 80))"
             fi
+          done
+
+          echo ""
+          echo "═══════════ 5. the filings themselves (the audited documents) ═══════════"
+          # The screen should link the actual 10-K, not just the figures pulled
+          # out of it. A document URL is built from the accession number with
+          # its dashes stripped, plus the primary document's filename — so both
+          # the shape and the resulting URL need checking.
+          echo "  keys in filings.recent:"
+          printf '%s' "$sub" | jq -rc '.filings.recent | keys' 2>&1 | sed 's/^/    /'
+          echo "  older filings are paged in filings.files:"
+          printf '%s' "$sub" | jq -c '.filings.files[0] // "none"' 2>&1 | sed 's/^/    /'
+
+          echo ""
+          echo "  most recent annual reports (read as parallel arrays, which is"
+          echo "  how EDGAR returns them — index into every array at once):"
+          printf '%s' "$sub" | jq -r --arg cik "$cik" '
+            .filings.recent as $r
+            | [range(0; ($r.form | length))]
+            | map(select($r.form[.] == "10-K"))
+            | .[0:4][]
+            | "    \($r.reportDate[.])  \($r.form[.])  acc=\($r.accessionNumber[.])  doc=\($r.primaryDocument[.])  items=\($r.primaryDocDescription[.])"
+          ' 2>&1 | head -8
+
+          echo ""
+          echo "  and does the URL built from those parts actually resolve?"
+          built=$(printf '%s' "$sub" | jq -r --arg cik "$cik" '
+            .filings.recent as $r
+            | [range(0; ($r.form | length))]
+            | map(select($r.form[.] == "10-K"))
+            | .[0] as $i
+            | "https://www.sec.gov/Archives/edgar/data/\($cik)/\($r.accessionNumber[$i] | gsub("-"; ""))/\($r.primaryDocument[$i])"
+          ' 2>/dev/null)
+          echo "    $built"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 45 -H "User-Agent: $UA" "$built" 2>/dev/null)
+          echo "    HTTP $code"
+
+          echo ""
+          echo "═══════════ 6. do other filers use the same concept names? ═══════════"
+          # This is the one that decides whether the screen works market-wide or
+          # only for Apple. A bank, an insurer and a retailer tag revenue and
+          # debt differently, and a parser written against one filer's vocabulary
+          # reads the others as having filed nothing.
+          for t in JPM BRK.B F PFE; do
+            c=$(printf '%s' "$map" | jq -r --arg t "$t" '
+              [to_entries[] | select(.value.ticker == $t)][0].value.cik_str // empty' 2>/dev/null)
+            if [ -z "${c:-}" ]; then echo "  $t → not in the CIK map"; continue; fi
+            p=$(printf 'CIK%010d' "$c")
+            f=$(get "https://data.sec.gov/api/xbrl/companyfacts/$p.json")
+            line="  $t ($p):"
+            for concept in Assets Liabilities StockholdersEquity AssetsCurrent \
+                           Revenues RevenueFromContractWithCustomerExcludingAssessedTax \
+                           NetIncomeLoss; do
+              n=$(printf '%s' "$f" | jq --arg c "$concept" '[.facts["us-gaap"][$c] // empty] | length' 2>/dev/null)
+              [ "${n:-0}" = "0" ] && line="$line  -$concept" || line="$line  +$concept"
+            done
+            echo "$line"
+            sleep 1   # EDGAR asks for no more than 10 requests a second; this is far under.
           done
 
           echo ""
