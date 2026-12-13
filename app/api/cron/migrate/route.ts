@@ -147,11 +147,32 @@ export async function GET(req: Request) {
   });
 
   const applied: string[] = [];
+  /** Whether PostgREST was told to re-read the schema, and what it said. */
+  let reloaded: string | null = null;
   try {
     await client.connect();
     for (const m of migrations) {
       await client.query(m.sql);
       applied.push(m.name);
+    }
+
+    // Tell PostgREST the schema moved.
+    //
+    // These statements run over a direct Postgres connection, but the rest of
+    // the app reads through Supabase's PostgREST, which keeps its own cached
+    // picture of the schema and does not notice DDL. Without this, a table
+    // created a moment ago answers "Could not find the table in the schema
+    // cache" — a migration that succeeded and a feature that cannot see it,
+    // which reads like the migration never ran.
+    //
+    // A failure here is not a failed migration: the tables exist either way,
+    // and PostgREST reloads on its own eventually. So it is reported rather
+    // than thrown.
+    try {
+      await client.query("notify pgrst, 'reload schema'");
+      reloaded = "asked PostgREST to re-read the schema";
+    } catch (e) {
+      reloaded = `could not ask PostgREST to re-read the schema: ${(e as Error).message.slice(0, 120)}`;
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -178,6 +199,7 @@ export async function GET(req: Request) {
   const mode = sslMode();
   return Response.json({
     applied,
+    schemaCache: reloaded,
     sslMode: mode,
     // A weakened connection is reported on every successful run too, not only
     // when something fails. An insecure setting added to get unblocked is
