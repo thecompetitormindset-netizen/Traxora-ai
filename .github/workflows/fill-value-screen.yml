@@ -127,3 +127,32 @@ jobs:
             echo "::error::Not one call was answered, so nothing was read."
             exit 1
           fi
+
+          # What is actually in the screen now — because "357 companies read"
+          # is a statement about this job, not about what a reader will see.
+          echo ""
+          echo "═══════════ what the screen holds ═══════════"
+          screen=$(curl -sS --max-time 60 "$site/api/value-screen?limit=200") || screen=""
+          if [ -z "$screen" ]; then
+            echo "  (could not read it back)"
+          else
+            printf '%s' "$screen" | jq -r '
+              "  read: \(.screened)   could not be read: \(.failed)",
+              "",
+              "  the ten that scored highest:",
+              (.rows | map(select(.failure == null)) | .[0:10][]
+                | "    \(.score // "–" | tostring | (" " * (3 - length)) + .)  \(.ticker)  \(.name // "")"),
+              "",
+              "  why companies could not be read:"
+            ' 2>/dev/null || echo "  (unexpected shape)"
+            # Grouped, because a hundred identical reasons is one fact.
+            printf '%s' "$screen" | jq -r '
+              [.rows[] | select(.failure != null) | .failure
+                | if test("ticker map") then "not an SEC filer under that ticker"
+                  elif test("404") then "no filings at that CIK"
+                  elif test("403|declined") then "SEC refused the request"
+                  else .[0:60] end]
+              | group_by(.) | map({reason: .[0], n: length}) | sort_by(-.n) | .[]
+              | "    \(.n)  \(.reason)"
+            ' 2>/dev/null || true
+          fi
