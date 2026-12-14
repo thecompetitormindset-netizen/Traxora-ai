@@ -3,7 +3,7 @@ import { checkRateLimit } from "@/app/lib/rateLimit";
 import { auth } from "@/auth";
 import { fitFacts } from "@/app/lib/fitFacts";
 import { redactSecrets } from "./redact";
-import { modelsFor, looksLikeBadModel, type ProviderName } from "@/app/lib/chatModels";
+import { modelsFor, looksLikeBadModel, OPENAI_COMPAT_ENDPOINT, type ProviderName } from "@/app/lib/chatModels";
 import {
   firstReply, NoProviderConfigured, AllProvidersFailed, type Provider,
 } from "@/app/lib/chatProviders";
@@ -131,8 +131,7 @@ function providers(system: string): ChatProvider[] {
   if (geminiKey) out.push({
     name: "gemini",
     run: m => withModelFallback("gemini", model => callOpenAICompat(
-      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-      geminiKey, model, m, system)),
+      OPENAI_COMPAT_ENDPOINT.gemini, geminiKey, model, m, system)),
   });
 
   if (anthropicKey) out.push({
@@ -152,13 +151,13 @@ function providers(system: string): ChatProvider[] {
   if (groqKey) out.push({
     name: "groq",
     run: m => withModelFallback("groq", model => callOpenAICompat(
-      "https://api.groq.com/openai/v1/chat/completions", groqKey, model, m, system)),
+      OPENAI_COMPAT_ENDPOINT.groq, groqKey, model, m, system)),
   });
 
   if (deepseekKey) out.push({
     name: "deepseek",
     run: m => withModelFallback("deepseek", model => callOpenAICompat(
-      "https://api.deepseek.com/v1/chat/completions", deepseekKey, model, m, system)),
+      OPENAI_COMPAT_ENDPOINT.deepseek, deepseekKey, model, m, system)),
   });
 
   return out;
