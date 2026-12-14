@@ -242,7 +242,7 @@ function breakdown(c: ScreenRow): Deep {
 }
 
 export async function undervalued(): Promise<Answer> {
-  const r = await ask<{ rows?: ScreenRow[]; screened?: number; failed?: number }>("/api/value-screen?limit=200");
+  const r = await ask<{ rows?: ScreenRow[]; screened?: number; failed?: number }>("/api/value-screen?limit=50");
   if (!r.ok) {
     return {
       title: "Undervalued companies",

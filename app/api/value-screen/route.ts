@@ -43,13 +43,24 @@ export async function GET(req: Request) {
     db.from("value_screen").select("ticker", { count: "exact", head: true }).not("failure", "is", null),
   ]);
 
-  const base = db
-    .from("value_screen")
-    .select("ticker, name, cik, industry, city, state, country, price, shares, score, failure, screened_at, payload");
+  // `payload` carries every filed year, every reason and every filing link
+  // for a company. Two hundred of those is megabytes over the wire, which is
+  // most of why a list took so long to appear. A caller that only needs the
+  // list asks for it light.
+  //
+  // The two selects are written out rather than built from a variable because
+  // the column list is what the client types the result from: handed a string
+  // it cannot read at compile time, it gives up and types every row as an
+  // error.
+  const light = url.searchParams.get("light") === "1";
+
+  const query = light
+    ? db.from("value_screen").select("ticker, name, industry, city, state, country, price, score, failure, screened_at")
+    : db.from("value_screen").select("ticker, name, cik, industry, city, state, country, price, shares, score, failure, screened_at, payload");
 
   const { data, error } = ticker
-    ? await base.eq("ticker", ticker).limit(1)
-    : await base.order("score", { ascending: false, nullsFirst: false }).limit(limit);
+    ? await query.eq("ticker", ticker).limit(1)
+    : await query.order("score", { ascending: false, nullsFirst: false }).limit(limit);
 
   if (error) {
     // A 503 with the reason, not an empty list with a 200: "no companies are
