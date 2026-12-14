@@ -91,7 +91,6 @@ export default function SpotlightPage() {
   const [symbols, setSymbols] = useState<SymbolHit[]>([]);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
-  const [searching, setSearching] = useState(true);
   /** What has been asked and answered, so a follow-up has context. */
   const [talk, setTalk] = useState<build.Turn[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -149,7 +148,6 @@ export default function SpotlightPage() {
   }, [query]);
 
   const show = useCallback(async (make: () => Promise<Answer>) => {
-    setSearching(false);
     setBusy(true);
     setAnswer(null);
     try { setAnswer(await make()); }
@@ -186,7 +184,6 @@ export default function SpotlightPage() {
 
   const back = useCallback(() => {
     setAnswer(null);
-    setSearching(true);
     setQuery("");
     setCursor(0);
     setTalk([]);
@@ -199,21 +196,21 @@ export default function SpotlightPage() {
       const inField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
         || (el instanceof HTMLElement && el.isContentEditable);
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching(true); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); inputRef.current?.focus(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape") {
-        if (searching && answer) setSearching(false);
+        // Clear what is typed first; only then put the answer away. Escape
+        // used to close the asking line over a half-written question.
+        if (query) setQuery("");
         else if (answer) back();
-        else setQuery("");
         return;
       }
       if (inField && el !== inputRef.current) return;
 
-      const printable = e.key.length === 1 && e.key !== " ";
-      if (!searching && printable) { e.preventDefault(); setSearching(true); setQuery(e.key); setCursor(0); return; }
-      if (searching && el !== inputRef.current) {
-        // A click landed on empty space — the most natural thing to do on a
-        // screen made of empty space. Without this the next keystroke is lost.
+      // Typing anywhere puts the caret back in the line rather than being
+      // thrown away. The line is always on screen, so nothing has to open.
+      if (el !== inputRef.current) {
+        const printable = e.key.length === 1 && e.key !== " ";
         if (printable) { e.preventDefault(); inputRef.current?.focus(); setQuery(q => q + e.key); setCursor(0); }
         else if (e.key === "Backspace") { e.preventDefault(); inputRef.current?.focus(); setQuery(q => q.slice(0, -1)); }
         else if (e.key === "Enter") { e.preventDefault(); const p = choices[cursor]; if (p) choose(p); }
@@ -223,9 +220,11 @@ export default function SpotlightPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [searching, answer, back, choices, cursor, choose]);
+  }, [answer, back, choices, cursor, choose, query]);
 
-  useEffect(() => { if (searching) inputRef.current?.focus(); }, [searching, query]);
+  // Focused once on arrival. Refocusing on every change was re-asserting the
+  // caret mid-word, which on a phone fights the on-screen keyboard.
+  useEffect(() => { inputRef.current?.focus(); }, []);
 
   const onFieldKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setCursor(c => Math.min(c + 1, choices.length - 1)); }
@@ -233,101 +232,70 @@ export default function SpotlightPage() {
     else if (e.key === "Enter") { e.preventDefault(); const p = choices[cursor]; if (p) choose(p); }
   };
 
-  const search = (
-    <>
-      {/* A real field, not a hidden one with the text mirrored beside it.
-          The mirror looked identical and could not be typed into on a phone:
-          an input that is invisible and ignores pointer events cannot be
-          tapped, so the on-screen keyboard never appeared. */}
-      <input
-        ref={inputRef} className="sl-field" value={query}
-        onChange={e => { setQuery(e.target.value); setCursor(0); }}
-        onKeyDown={onFieldKey}
-        placeholder="ask anything…"
-        aria-label="Ask anything"
-        autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-        enterKeyHint="search" inputMode="search" type="search"
-      />
 
-      {query.trim() ? (
-        <div className="sl-results" role="listbox" aria-label="Answers">
-          {choices.map((c, i) => (
-            <button
-              key={c.kind === "intent" ? c.intent.id : c.kind === "symbol" ? `s-${c.hit.symbol}` : "ask"}
-              role="option" aria-selected={i === cursor} data-active={i === cursor}
-              className="sl-hit" onMouseEnter={() => setCursor(i)} onClick={() => choose(c)}
-            >
-              <span>
-                <span className="sl-hit-name">
-                  {c.kind === "intent" ? c.intent.label : c.kind === "symbol" ? c.hit.symbol : `Ask: ${c.text}`}
-                </span>
-                <span className="sl-hit-blurb">
-                  {c.kind === "intent" ? c.intent.blurb
-                    : c.kind === "symbol" ? c.hit.name
-                    : talk.length ? "Carries on from what you just asked" : "Answered here"}
-                </span>
-              </span>
-              {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
-              {c.kind === "ask" && <span className="sl-hit-tag">{talk.length ? "follow up" : "answer this"}</span>}
-              {c.kind === "intent" && c.intent.kind === "tool" && <span className="sl-hit-tag">opens a tool</span>}
-              <span className="sl-hit-key">enter</span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="sl-names">
-          {INTENTS.map(i => (
-            <button key={i.id} className="sl-name" onClick={() => choose({ kind: "intent", intent: i })}>
-              {i.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  const showingAnswer = answer !== null || busy;
 
   return (
     <PaywallGuard>
-      <div className="sl-root">
-        {!showingAnswer ? (
-          <div className="sl-void" onClick={() => inputRef.current?.focus()}>
-            <p className="sl-brand">traxora</p>
-            <p className="sl-promise">ask anything · one line</p>
-            {search}
-          </div>
-        ) : (
-          <>
-            {/* Nothing but the answer.
-                No bar, no buttons, no label — the thing you asked for and
-                nothing around it. Asking again is a keystroke, or a tap on
-                the empty space beside the answer, which is the only way a
-                thumb can reach it once there is no button to press. */}
-            <div
-              className="sl-stage"
-              onClick={e => {
-                const t = e.target as HTMLElement;
-                // Never steal a tap meant for something in the answer: a row
-                // that opens, a filing that opens at the SEC, a table being
-                // scrolled sideways.
-                if (t.closest("button, a, input, textarea, select, table")) return;
-                setSearching(true);
-              }}
-            >
-              <AnswerView answer={answer} busy={busy} />
-            </div>
-            {searching && (
-              <div className="sl-overlay" role="dialog" aria-modal="true" aria-label="Ask anything">{search}</div>
-            )}
-          </>
-        )}
+      {/* One layout, always.
+          The line used to be an overlay that appeared over an answer and
+          vanished again, so asking something made the screen you were reading
+          disappear — and a tap anywhere summoned it whether you meant it or
+          not. It is simply the top of the page now: always there, never in
+          front of anything, and never taking the answer away while you are
+          still reading it. */}
+      <div className={`sl-root ${answer || busy ? "has-answer" : ""}`}>
+        <header className="sl-ask">
+          {!answer && !busy && <p className="sl-brand">traxora</p>}
+          <input
+            ref={inputRef} className="sl-field" value={query}
+            onChange={e => { setQuery(e.target.value); setCursor(0); }}
+            onKeyDown={onFieldKey}
+            placeholder="ask anything…"
+            aria-label="Ask anything"
+            autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+            enterKeyHint="search" inputMode="search" type="search"
+          />
 
-        {/* The hint belongs to the empty screen, where it is an invitation.
-            Over an answer it is one more thing on a screen asked to hold
-            exactly one. */}
-        {!showingAnswer && (
-          <p className="sl-hint">type a question, a company, or a name · <kbd>enter</kbd></p>
+          {query.trim() ? (
+            <div className="sl-results" role="listbox" aria-label="Answers">
+              {choices.map((c, i) => (
+                <button
+                  key={c.kind === "intent" ? c.intent.id : c.kind === "symbol" ? `s-${c.hit.symbol}` : "ask"}
+                  role="option" aria-selected={i === cursor} data-active={i === cursor}
+                  className="sl-hit" onMouseEnter={() => setCursor(i)} onClick={() => choose(c)}
+                >
+                  <span>
+                    <span className="sl-hit-name">
+                      {c.kind === "intent" ? c.intent.label : c.kind === "symbol" ? c.hit.symbol : `Ask: ${c.text}`}
+                    </span>
+                    <span className="sl-hit-blurb">
+                      {c.kind === "intent" ? c.intent.blurb
+                        : c.kind === "symbol" ? c.hit.name
+                        : talk.length ? "Carries on from what you just asked" : "Answered here"}
+                    </span>
+                  </span>
+                  {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
+                  {c.kind === "ask" && <span className="sl-hit-tag">{talk.length ? "follow up" : "answer this"}</span>}
+                  {c.kind === "intent" && c.intent.kind === "tool" && <span className="sl-hit-tag">opens a tool</span>}
+                  <span className="sl-hit-key">enter</span>
+                </button>
+              ))}
+            </div>
+          ) : !answer && !busy ? (
+            <div className="sl-names">
+              {INTENTS.map(i => (
+                <button key={i.id} className="sl-name" onClick={() => choose({ kind: "intent", intent: i })}>
+                  {i.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </header>
+
+        {(answer || busy) && (
+          <div className="sl-stage">
+            <AnswerView answer={answer} busy={busy} />
+          </div>
         )}
       </div>
     </PaywallGuard>

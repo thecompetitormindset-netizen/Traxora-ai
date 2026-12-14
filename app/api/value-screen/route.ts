@@ -28,6 +28,10 @@ export async function GET(req: Request) {
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 150), 1), 500);
   const includeFailures = url.searchParams.get("failures") !== "0";
 
+  // One company, when that is all that was asked for. Without this, finding a
+  // single row meant pulling hundreds, each with its whole filing history.
+  const ticker = url.searchParams.get("ticker")?.toUpperCase().trim();
+
   const db = supabaseAdmin();
 
   // How many are stored in total, which is NOT the number returned. The
@@ -39,11 +43,13 @@ export async function GET(req: Request) {
     db.from("value_screen").select("ticker", { count: "exact", head: true }).not("failure", "is", null),
   ]);
 
-  const { data, error } = await db
+  const base = db
     .from("value_screen")
-    .select("ticker, name, cik, industry, city, state, country, price, shares, score, failure, screened_at, payload")
-    .order("score", { ascending: false, nullsFirst: false })
-    .limit(limit);
+    .select("ticker, name, cik, industry, city, state, country, price, shares, score, failure, screened_at, payload");
+
+  const { data, error } = ticker
+    ? await base.eq("ticker", ticker).limit(1)
+    : await base.order("score", { ascending: false, nullsFirst: false }).limit(limit);
 
   if (error) {
     // A 503 with the reason, not an empty list with a 200: "no companies are

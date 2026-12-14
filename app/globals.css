@@ -3355,3 +3355,39 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
   border-bottom: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent);
 }
 .lp2-skip:hover { color: var(--text-primary); }
+
+/* ── The line is the page ───────────────────────────────────────────────────
+   It used to be an overlay that appeared over an answer and vanished again,
+   so asking something took away the screen you were reading. It is simply the
+   top of the page now, in the same place whether or not there is an answer
+   under it. */
+
+.sl-ask {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: clamp(1rem, 4vw, 2rem) clamp(1rem, 4vw, 2rem) 0.75rem;
+  background: var(--bg-canvas);
+}
+/* Empty, it sits in the middle of the screen as an invitation. */
+.sl-root:not(.has-answer) .sl-ask {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  text-align: center;
+}
+/* With an answer under it, it is a line at the top and nothing more. */
+.sl-root.has-answer .sl-ask { border-bottom: 1px solid var(--border); }
+.sl-root.has-answer .sl-field {
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  font-size: clamp(1.1rem, 3.5vw, 1.5rem);
+  font-weight: 400;
+}
+.sl-root.has-answer .sl-results { margin: 0.5rem auto 0.25rem 0; }
+.sl-root.has-answer .an-wrap { padding-top: 2rem; }
+.sl-stage { min-height: 0; cursor: auto; }
