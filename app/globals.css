@@ -2885,42 +2885,11 @@ body::before {
 
 /* ── A section, filling the screen ────────────────────────────────────────── */
 
-.sl-stage { min-height: 100vh; }
+/* The answer fills the screen and the background is tappable, because with
+   no buttons left that is how a thumb asks the next question. */
+.sl-stage { min-height: 100dvh; cursor: text; }
 .sl-pane[hidden] { display: none; }
 
-/* The only chrome: what you are looking at, and the way out. */
-.sl-tag {
-  position: fixed;
-  top: 0.9rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-float, 55);
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  padding: 0.4rem 0.5rem 0.4rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  /* Opaque, not translucent. The breakdown scrolls under this bar, and at 88%
-     the text behind it showed through and collided with the label. */
-  background: var(--bg-surface);
-  backdrop-filter: blur(14px);
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-  box-shadow: 0 10px 30px -22px rgba(0,0,0,0.9);
-}
-.sl-tag b { font-weight: 600; color: var(--text-primary); }
-.sl-tag button {
-  padding: 0.18rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  font: inherit;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.sl-tag button:hover { color: var(--text-primary); border-color: var(--border-hover); }
 
 /* ── The overlay: summoned over a section without leaving it ──────────────── */
 
