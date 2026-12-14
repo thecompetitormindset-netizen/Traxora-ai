@@ -3207,3 +3207,116 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
 .an-deep-table td:first-child { font-weight: 600; color: var(--text-primary); }
 
 @media (prefers-reduced-motion: reduce) { .an-deep { animation: none; } }
+
+/* ── The front door ─────────────────────────────────────────────────────────
+   One screen. Nothing to scroll past, because the product behind it is a
+   single line of type and a long page would be a promise it does not keep.
+   Sized in dynamic viewport units so a phone's shrinking address bar does not
+   push the footer out of reach. */
+
+.lp2 {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  background:
+    radial-gradient(55rem 34rem at 50% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.lp2-mid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.1rem;
+  text-align: center;
+}
+
+.lp2-brand {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  color: var(--text-muted);
+}
+
+.lp2-head {
+  margin: 0;
+  max-width: 20ch;
+  font-size: clamp(1.9rem, 5.6vw, 3.6rem);
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.lp2-sub {
+  margin: 0;
+  max-width: 46ch;
+  font-size: clamp(0.92rem, 1.9vw, 1.08rem);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.lp2-go {
+  margin-top: 0.6rem;
+  padding: 0.85rem 2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg-canvas);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.lp2-go:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px -16px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+.lp2-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.lp2-small { margin: 0.25rem 0 0; font-size: 0.74rem; letter-spacing: 0.04em; color: var(--text-muted); }
+
+.lp2-foot {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+  padding-top: 1rem;
+  font-size: 0.78rem;
+}
+.lp2-foot a { color: var(--text-muted); text-decoration: none; }
+.lp2-foot a:hover { color: var(--text-primary); }
+
+@media (prefers-reduced-motion: reduce) { .lp2-go { transition: none; } .lp2-go:hover { transform: none; } }
+
+/* Messages on the one-screen pages, in the same voice as everything else. */
+.lp2-warn, .lp2-error {
+  max-width: 42ch;
+  margin: 0;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+.lp2-warn {
+  border: 1px solid color-mix(in srgb, var(--hold) 40%, transparent);
+  background: color-mix(in srgb, var(--hold) 10%, transparent);
+  color: var(--text-secondary);
+}
+.lp2-error {
+  border: 1px solid color-mix(in srgb, var(--sell) 40%, transparent);
+  background: color-mix(in srgb, var(--sell) 9%, transparent);
+  color: var(--text-secondary);
+}
+.lp2-skip {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent);
+}
+.lp2-skip:hover { color: var(--text-primary); }

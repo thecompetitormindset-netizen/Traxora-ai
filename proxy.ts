@@ -31,10 +31,15 @@ export default auth((req) => {
   // market data and rules-based analysis are open (rate-limited per visitor);
   // AI-model features, orders, sync and account settings require a session.
 
-  // Logged-in user hitting /login → send to dashboard (unless signing out)
+  // Logged-in user hitting /login → send them into the app (unless signing out).
+  //
+  // This used to send them to /dashboard, which is the old screen. Pressing
+  // back far enough landed on /login, the redirect fired, and the interface
+  // the app had moved away from reappeared — after a crash, after signing in,
+  // at any point. One destination, and it is the one the app actually uses.
   const signedOut = req.nextUrl.searchParams.get("signedOut");
   if (req.auth && pathname === "/login" && !signedOut) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
+    return NextResponse.redirect(new URL("/workspace", req.url));
   }
 
   return applySecurityHeaders(NextResponse.next(), req);

@@ -430,12 +430,23 @@ export async function market(): Promise<Answer> {
 
 // ── A question ───────────────────────────────────────────────────────────────
 
-export async function question(text: string): Promise<Answer> {
+export type Turn = { role: "user" | "assistant"; content: string };
+
+/**
+ * Answer a question, carrying the conversation with it.
+ *
+ * There is no "Ask AI" to be sent to. This screen IS the thing answering, so a
+ * question is answered here and the next question remembers the last one —
+ * which is the difference between an assistant and a search box that happens
+ * to use a model.
+ */
+export async function question(text: string, history: Turn[] = []): Promise<Answer> {
+  const messages = [...history, { role: "user" as const, content: text }];
   try {
     const res = await fetch("/api/ai/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ role: "user", content: text }] }),
+      body: JSON.stringify({ messages }),
     });
     const data = await res.json().catch(() => null) as { ok?: boolean; text?: string; error?: string } | null;
     if (!res.ok || !data?.ok || !data.text) {
@@ -449,7 +460,6 @@ export async function question(text: string): Promise<Answer> {
       title: text,
       summary: data.text,
       note: "Educational only, and not financial advice.",
-      more: { label: "carry on the conversation", href: "/chat" },
     };
   } catch (e) {
     return { title: text, failure: `The answer could not be fetched: ${(e as Error).message}` };
