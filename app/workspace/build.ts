@@ -268,7 +268,7 @@ export async function undervalued(): Promise<Answer> {
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     .slice(0, 25);
 
-  const rows: Row[] = best.map(c => {
+  const rows: Row[] = best.map((c, i) => {
     const v = c.payload?.valuation;
     const why = c.payload?.reasons?.[0]?.label ?? "Screened";
     const warn = c.payload?.warnings?.[0]?.label;
@@ -285,6 +285,7 @@ export async function undervalued(): Promise<Answer> {
         warn ? `but: ${warn.toLowerCase()}` : null,
       ].filter(Boolean).join(" · "),
       deep: breakdown(c),
+      lead: i === 0,
     };
   });
 
@@ -292,9 +293,35 @@ export async function undervalued(): Promise<Answer> {
     title: "Undervalued companies",
     summary: `${best.length} of ${read.length} companies read look cheap against their own audited filings.`,
     stats: [
-      { label: "Companies read", value: String(read.length), hint: "From their SEC filings" },
-      { label: "Look cheap", value: String(best.length), hint: "Scored above zero" },
-      { label: "Best score", value: String(best[0]?.score ?? "—"), hint: "0–100, cheap and sound" },
+      {
+        label: "Look cheap against their own filings",
+        value: String(best.length),
+        hint: `out of ${read.length} companies read`,
+        lead: true,
+        deep: {
+          sections: [{
+            heading: "How a company gets here",
+            blurb: "Its last filed accounts are read from SEC EDGAR and scored on two things at once.",
+            points: [
+              { title: "Price against what it owns", body: "Below book value, below what is left after paying every debt, or below its cash — the cheaper, the more it scores." },
+              { title: "Whether the business is any good", body: "Return on equity, how many years it made money, how much it owes. Weighted at least as heavily, because a cheap bad business is how this goes wrong." },
+              { title: "What is wrong with it", body: "Every warning costs it points, so nothing ranks highly on being cheap alone." },
+            ],
+          }],
+        },
+      },
+      {
+        label: "Read so far",
+        value: String(read.length),
+        hint: "from their SEC filings",
+        deep: {
+          sections: [{
+            heading: "Where the universe comes from",
+            blurb: "Not an index and not a list from an article: every company the app holds a real traded price for, above a price and liquidity floor — because a company you cannot buy or sell is not an opportunity whatever its balance sheet says.",
+          }],
+        },
+      },
+      { label: "Best score", value: String(best[0]?.score ?? "—"), hint: "0–100" },
     ],
     rows,
     note: "A screen, not advice. Every figure is history; what decides a return is the future. A company below the value of its assets is usually priced that way for a reason — the case against each is shown beside the case for it. Open any row for everything its filings said.",
@@ -396,6 +423,7 @@ export async function news(query?: string): Promise<Answer> {
       title: n.title,
       subtitle: [n.source, plainDate(n.pubDate)].filter(Boolean).join(" · "),
       href: n.link,
+      lead: i === 0,
     })),
     note: r.data.length ? "Headlines as published. Tap one to read it at the source." : undefined,
   };
@@ -405,6 +433,15 @@ export async function news(query?: string): Promise<Answer> {
 
 type Index = { symbol?: string; name?: string; price?: number | null; changePercent?: number | null };
 
+/** What each index actually measures, for anyone who has never been told. */
+const INDEX_NOTES: Record<string, string> = {
+  "^GSPC": "The five hundred largest companies listed in America, weighted by size. When people say \u201cthe market\u201d, this is usually what they mean.",
+  "^IXIC": "Everything listed on the Nasdaq exchange — heavily weighted towards technology, so it swings further than the S&P in both directions.",
+  "^DJI":  "Thirty large American companies, weighted by share price rather than size, which is why a single expensive share can move it more than a far larger company.",
+  "^RUT":  "Two thousand smaller American companies. It tells you how the part of the market nobody discusses is doing.",
+  "^VIX":  "How much movement traders are paying to protect themselves against over the next month. It rises when people are frightened.",
+};
+
 export async function market(): Promise<Answer> {
   const r = await ask<Index[] | { error?: string }>("/api/market/indices");
   if (!r.ok) return { title: "The market", failure: r.why };
@@ -413,15 +450,35 @@ export async function market(): Promise<Answer> {
     return { title: "The market", failure: "The index data came back empty, which usually means the source could not be reached." };
   }
 
+  // The one that moved most leads, because "where the market stands" is
+  // mostly a question about what moved.
+  const ranked = [...list].sort(
+    (a, b) => Math.abs(b.changePercent ?? 0) - Math.abs(a.changePercent ?? 0),
+  );
+
+  const explain = (i: Index): Deep => ({
+    sections: [{
+      heading: "What this is",
+      blurb: INDEX_NOTES[(i.symbol ?? "").toUpperCase()]
+        ?? "A basket of companies, quoted as one number so a whole market can be talked about at once.",
+      details: [
+        { label: "Level", value: i.price == null ? "—" : i.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) },
+        { label: "Move today", value: i.changePercent == null ? "—" : pct(i.changePercent / 100) },
+      ],
+    }],
+  });
+
   return {
     title: "The market",
     summary: "Where the big indexes stand.",
-    stats: list.slice(0, 4).map(i => ({
+    stats: ranked.slice(0, 5).map((i, n) => ({
       label: i.name ?? i.symbol ?? "—",
       value: i.price == null ? "—" : i.price.toLocaleString(undefined, { maximumFractionDigits: 2 }),
-      hint: i.changePercent == null ? undefined : pct(i.changePercent / 100),
+      hint: i.changePercent == null ? undefined : `${pct(i.changePercent / 100)} today`,
+      lead: n === 0,
+      deep: explain(i),
     })),
-    note: "Prices are delayed.",
+    note: "Prices are delayed by about fifteen minutes.",
   };
 }
 

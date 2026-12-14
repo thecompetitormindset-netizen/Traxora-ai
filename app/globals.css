@@ -3014,31 +3014,96 @@ body::before {
 .an-failure-head { margin: 0 0 0.25rem; font-weight: 600; color: var(--sell); }
 .an-failure p { margin: 0; }
 
+/* Figures, at the size they deserve.
+   Everything used to sit in the same box with the same padding, which tells a
+   reader that every number matters equally. The one the answer is about now
+   stands alone and large; the rest are quieter tiles beside it. */
+
+.an-stat-label { display: block; font-size: 0.75rem; letter-spacing: 0.04em; color: var(--text-muted); }
+.an-stat-value {
+  display: block;
+  margin-top: 0.3rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.an-stat-hint { display: block; margin-top: 0.3rem; font-size: 0.78rem; line-height: 1.45; color: var(--text-secondary); }
+/* Reads as something you can press, not as another sentence. In a
+   near-monochrome theme the accent colour alone is almost black, so the
+   affordance has to be in the shape of the text rather than its colour. */
+.an-stat-more {
+  display: inline-block;
+  margin-top: 0.6rem;
+  padding-bottom: 1px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--text-muted) 60%, transparent);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  color: var(--text-muted);
+}
+.an-stat-btn:hover .an-stat-more,
+.an-stat-btn[aria-expanded="true"] .an-stat-more {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* The lead: no card, no border, no box. Just the figure. */
+.an-stat.is-lead {
+  margin: 0 0 1.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.an-stat.is-lead .an-stat-label { font-size: 0.82rem; }
+.an-stat.is-lead .an-stat-value { font-size: clamp(3rem, 11vw, 5.5rem); line-height: 1; margin-top: 0.4rem; }
+.an-stat.is-lead .an-stat-hint { font-size: 0.95rem; margin-top: 0.5rem; }
+
+/* The rest: smaller, tighter, in a row. */
 .an-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.75rem;
-  margin: 0 0 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 2.25rem;
 }
-.an-stat {
-  padding: 0.9rem 1rem;
+.an-stat:not(.is-lead) {
+  padding: 0.75rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--bg-surface);
 }
-.an-stat-label { font-size: 0.75rem; letter-spacing: 0.04em; color: var(--text-muted); }
-.an-stat-value {
-  margin-top: 0.3rem;
-  font-size: clamp(1.25rem, 2.6vw, 1.7rem);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
+.an-stat:not(.is-lead) .an-stat-value { font-size: 1.3rem; }
+
+.an-stat-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
 }
-.an-stat-hint { margin-top: 0.25rem; font-size: 0.75rem; line-height: 1.35; color: var(--text-secondary); }
+.an-stat.is-open-able:not(.is-lead):hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 
 .an-rows { list-style: none; margin: 0 0 2rem; padding: 0; }
 .an-row + .an-row { border-top: 1px solid var(--border); }
+
+/* The one worth looking at first, given the room to say why. */
+.an-row.is-lead {
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 18px;
+  background: var(--bg-surface);
+}
+.an-row.is-lead + .an-row { border-top: 0; }
+.an-row.is-lead > .an-row-link { padding: 1.3rem 1.2rem; }
+.an-row.is-lead .an-row-title { font-size: 1.3rem; letter-spacing: -0.02em; }
+.an-row.is-lead .an-row-sub { font-size: 0.92rem; margin-top: 0.3rem; }
+.an-row.is-lead .an-row-detail { font-size: 0.9rem; margin-top: 0.5rem; color: var(--text-secondary); }
+.an-row.is-lead .an-row-right { font-size: 1.9rem; }
+.an-row.is-lead .an-deep { padding-left: 1.2rem; padding-right: 1.2rem; }
 .an-row-link {
   display: flex;
   align-items: baseline;

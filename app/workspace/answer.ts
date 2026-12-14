@@ -22,6 +22,16 @@ export type Stat = {
   value: string;
   /** A short line under the figure saying what it means. */
   hint?: string;
+  /**
+   * The one figure the answer is really about.
+   *
+   * Drawn large and alone rather than as one tile among equals, because
+   * giving every number the same box and the same padding says they all
+   * matter the same, and they do not.
+   */
+  lead?: boolean;
+  /** What is behind the figure, opened where it sits. */
+  deep?: Deep;
 };
 
 /** A labelled figure inside a breakdown. */
@@ -66,6 +76,13 @@ export type Row = {
   href?: string;
   /** The full breakdown, opened in place. */
   deep?: Deep;
+  /**
+   * The row worth looking at first.
+   *
+   * Shown larger and with its reasoning already visible, instead of being
+   * the top line of a list where every entry looks identical.
+   */
+  lead?: boolean;
 };
 
 export type Answer = {
