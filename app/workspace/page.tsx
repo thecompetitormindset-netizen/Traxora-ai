@@ -163,14 +163,9 @@ export default function SpotlightPage() {
       const prior = talk;
       void show(async () => {
         const a = await build.question(c.text, prior);
-        if (a.summary && !a.failure) {
-          const next: build.Turn[] = [
-            ...prior,
-            { role: "user", content: c.text },
-            { role: "assistant", content: a.summary },
-          ];
-          setTalk(next.slice(-12));
-        }
+        // Remember the thread the answer itself came back with, so the next
+        // question carries the same conversation the reader can see.
+        if (a.conversation && !a.failure) setTalk(a.conversation.slice(-12));
         return a;
       });
       return;

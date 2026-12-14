@@ -85,6 +85,9 @@ export type Row = {
   lead?: boolean;
 };
 
+/** One thing said, by you or by the model. */
+export type Turn = { role: "user" | "assistant"; content: string };
+
 export type Answer = {
   /** What was asked, as a heading. */
   title: string;
@@ -103,6 +106,15 @@ export type Answer = {
   failure?: string;
   /** The full interface, for when the simple view is not enough. */
   more?: { label: string; href: string };
+  /**
+   * The conversation so far, when the answer is a conversation.
+   *
+   * A question used to show its reply and nothing else, so asking a second
+   * one made the first disappear — which is a search box, not a chat. The
+   * whole thread is kept and shown, so what was said two questions ago is
+   * still on the screen.
+   */
+  conversation?: Turn[];
 };
 
 /** A number a person can read, rather than one a computer produced. */

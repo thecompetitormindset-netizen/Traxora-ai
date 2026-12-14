@@ -8,7 +8,9 @@
 // project: a failure is never returned as an empty list, and a figure that was
 // not reported is a dash rather than a zero.
 
-import { ask, money, pct, share, plainDate, type Answer, type Deep, type Row } from "./answer";
+import { ask, money, pct, share, plainDate, type Answer, type Deep, type Row, type Turn } from "./answer";
+
+export type { Turn };
 
 // ── Undervalued companies ────────────────────────────────────────────────────
 
@@ -502,8 +504,6 @@ export async function market(): Promise<Answer> {
 
 // ── A question ───────────────────────────────────────────────────────────────
 
-export type Turn = { role: "user" | "assistant"; content: string };
-
 /**
  * Answer a question, carrying the conversation with it.
  *
@@ -513,7 +513,7 @@ export type Turn = { role: "user" | "assistant"; content: string };
  * to use a model.
  */
 export async function question(text: string, history: Turn[] = []): Promise<Answer> {
-  const messages = [...history, { role: "user" as const, content: text }];
+  const messages: Turn[] = [...history, { role: "user", content: text }];
   try {
     const res = await fetch("/api/ai/chat", {
       method: "POST",
@@ -523,18 +523,25 @@ export async function question(text: string, history: Turn[] = []): Promise<Answ
     const data = await res.json().catch(() => null) as { ok?: boolean; text?: string; error?: string } | null;
     if (!res.ok || !data?.ok || !data.text) {
       return {
-        title: text,
+        title: history.length ? "The conversation" : text,
+        conversation: messages,
         failure: data?.error ?? `The answer could not be fetched (HTTP ${res.status}).`,
-        note: "This is a failure to reach the model, not an answer of 'no'.",
+        note: "This is a failure to reach the model, not an answer of 'no'. What was said before is kept.",
       };
     }
     return {
-      title: text,
-      summary: data.text,
+      title: history.length ? "The conversation" : text,
+      // The whole thread, not just the latest reply: a second question used
+      // to make the first exchange vanish.
+      conversation: [...messages, { role: "assistant", content: data.text }],
       note: "Educational only, and not financial advice.",
     };
   } catch (e) {
-    return { title: text, failure: `The answer could not be fetched: ${(e as Error).message}` };
+    return {
+      title: history.length ? "The conversation" : text,
+      conversation: messages,
+      failure: `The answer could not be fetched: ${(e as Error).message}`,
+    };
   }
 }
 

@@ -39,6 +39,20 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
 
       {answer.summary && <p className="an-summary">{answer.summary}</p>}
 
+      {/* A conversation, when the answer is one. Everything said is kept on
+          screen: asking a second question used to take the first exchange
+          away, which is a search box rather than a chat. */}
+      {answer.conversation && answer.conversation.length > 0 && (
+        <div className="an-talk">
+          {answer.conversation.map((t, i) => (
+            <div key={i} className={t.role === "user" ? "an-said is-you" : "an-said"}>
+              <span className="an-said-who">{t.role === "user" ? "you" : "traxora"}</span>
+              <p className="an-said-text">{t.content}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       {answer.stats && answer.stats.length > 0 && (
         <>
           {answer.stats.filter(s => s.lead).map(s => <StatView key={s.label} stat={s} />)}
