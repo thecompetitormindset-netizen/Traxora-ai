@@ -3391,3 +3391,28 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
 .sl-root.has-answer .sl-results { margin: 0.5rem auto 0.25rem 0; }
 .sl-root.has-answer .an-wrap { padding-top: 2rem; }
 .sl-stage { min-height: 0; cursor: auto; }
+
+/* ── A conversation ─────────────────────────────────────────────────────────
+   Everything said stays on screen. Asking a second question used to take the
+   first exchange away, which makes it a search box rather than a chat. */
+
+.an-talk { margin: 0 0 2rem; }
+.an-said { padding: 1rem 0; }
+.an-said + .an-said { border-top: 1px solid var(--border); }
+.an-said-who {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.an-said.is-you .an-said-who { color: var(--accent); }
+.an-said-text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+.an-said.is-you .an-said-text { color: var(--text-primary); font-weight: 500; }
