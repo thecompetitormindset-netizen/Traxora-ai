@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PaywallGuard from "@/app/components/PaywallGuard";
 import { AnswerView } from "./Answer";
+import Pulse from "./Pulse";
 import type { Answer } from "./answer";
 import * as build from "./build";
 
@@ -239,6 +240,7 @@ export default function SpotlightPage() {
           front of anything, and never taking the answer away while you are
           still reading it. */}
       <div className={`sl-root ${answer || busy ? "has-answer" : ""}`}>
+        <Pulse />
         <header className="sl-ask">
           {!answer && !busy && <p className="sl-brand">traxora</p>}
           <input

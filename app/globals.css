@@ -623,6 +623,13 @@ html[data-theme="ember"] {
   background-color: #FFFFFF !important;
   color: #0F172A !important;
 }
+/* …except the one field on the workspace, which is not a box you fill in but
+   a line you write on. The blanket rule above painted a white slab across the
+   middle of an otherwise open screen. Same specificity, stated after, so it
+   wins without another !important arms race. */
+:is(html[data-theme="light"], html[data-theme="clean"], html[data-theme="ember"]) input.sl-field {
+  background-color: transparent !important;
+}
 
 /* ── Floating pill nav bar ───────────────────────────────────────────────────── */
 :is(html[data-theme="light"], html[data-theme="clean"], html[data-theme="ember"]) .sidebar-nav-pill {
@@ -3367,7 +3374,10 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
   top: 0;
   z-index: 20;
   padding: clamp(1rem, 4vw, 2rem) clamp(1rem, 4vw, 2rem) 0.75rem;
-  background: var(--bg-canvas);
+  /* Frosted rather than solid, so the market's colour carries through the
+     bar instead of being cut out of it in a white rectangle. */
+  background: color-mix(in srgb, var(--bg-canvas) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
 }
 /* Empty, it sits in the middle of the screen as an invitation. */
 .sl-root:not(.has-answer) .sl-ask {
@@ -3378,6 +3388,8 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
   justify-content: center;
   min-height: 100dvh;
   text-align: center;
+  background: transparent;
+  backdrop-filter: none;
 }
 /* With an answer under it, it is a line at the top and nothing more. */
 .sl-root.has-answer .sl-ask { border-bottom: 1px solid var(--border); }
@@ -3416,3 +3428,35 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
   white-space: pre-wrap;
 }
 .an-said.is-you .an-said-text { color: var(--text-primary); font-weight: 500; }
+
+/* The market, behind everything.
+   Faint on a flat day and stronger on a big one, drifting slowly so it reads
+   as alive rather than animated. Fixed, so it does not scroll away from a
+   long answer. */
+.pulse {
+  position: fixed;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  filter: blur(70px) saturate(185%);
+  transition: opacity 1.2s ease, background 1.2s ease;
+  animation: pulseDrift var(--pulse-beat, 42s) ease-in-out infinite alternate;
+}
+@keyframes pulseDrift {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to   { transform: translate3d(2%, 2%, 0) scale(1.07); }
+}
+/* Everything the reader actually reads sits above it. */
+.sl-ask, .sl-stage { position: relative; z-index: 1; }
+
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+/* A figure that has a direction is coloured by it. Nothing else is: a figure
+   with no sign keeps the colour of the text, which is most of them, so the
+   colour means something wherever it appears. */
+.an-stat-value.is-up,  .an-row-right.is-up   { color: var(--buy); }
+.an-stat-value.is-down,.an-row-right.is-down { color: var(--sell); }
+/* On the one big figure the colour is the headline, so it gets to glow a
+   little. Faint enough to survive a light background. */
+.an-stat.is-lead .an-stat-value.is-up   { text-shadow: 0 0 34px color-mix(in srgb, var(--buy) 45%, transparent); }
+.an-stat.is-lead .an-stat-value.is-down { text-shadow: 0 0 34px color-mix(in srgb, var(--sell) 45%, transparent); }

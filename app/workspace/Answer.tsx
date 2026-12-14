@@ -100,6 +100,25 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
  * number with no way to ask where it came from is a number you have to take
  * on trust.
  */
+/**
+ * Which way a figure points, read off the figure itself.
+ *
+ * The formatters only put a sign on something that has a direction: pct()
+ * signs a market move, share() deliberately does not sign a win rate, and
+ * money() carries a minus only when the number really is negative. So a
+ * leading sign is the whole test — nothing here has to be told twice, and a
+ * figure with no direction stays the colour of the text, which is most of
+ * them.
+ *
+ * Colour carries meaning on this screen or it is not used.
+ */
+function tone(value: string): "" | " is-up" | " is-down" {
+  const v = value.trim();
+  if (v.startsWith("+")) return " is-up";
+  if (v.startsWith("-") || v.startsWith("\u2212")) return " is-down";
+  return "";
+}
+
 function StatView({ stat }: { stat: Stat }) {
   const [open, setOpen] = useState(false);
   const cls = stat.lead ? "an-stat is-lead" : "an-stat";
@@ -107,7 +126,7 @@ function StatView({ stat }: { stat: Stat }) {
   const inner = (
     <>
       <span className="an-stat-label">{stat.label}</span>
-      <span className="an-stat-value">{stat.value}</span>
+      <span className={`an-stat-value${tone(stat.value)}`}>{stat.value}</span>
       {stat.hint && <span className="an-stat-hint">{stat.hint}</span>}
       {stat.deep && <span className="an-stat-more">{open ? "less" : "where this comes from"}</span>}
     </>
@@ -132,7 +151,7 @@ function RowView({ row }: { row: Row }) {
         {row.subtitle && <span className="an-row-sub">{row.subtitle}</span>}
         {row.detail && <span className="an-row-detail">{row.detail}</span>}
       </span>
-      {row.right && <span className="an-row-right">{row.right}</span>}
+      {row.right && <span className={`an-row-right${tone(row.right)}`}>{row.right}</span>}
       {row.deep && <span className="an-row-chev" aria-hidden="true">{open ? "−" : "+"}</span>}
     </>
   );
