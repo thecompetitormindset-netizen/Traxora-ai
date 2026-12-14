@@ -2564,11 +2564,12 @@ hr.gradient-hr {
   font-weight: 500;
 }
 
-/* Body offset — shifts ALL in-flow content right of the fixed sidebar */
+/* Body offset — was the space reserved for the fixed sidebar.
+   There is no sidebar now, on any page, so reserving 280px for it would leave
+   an empty band down the side of every screen. */
 @media (min-width: 1024px) {
   body.app-mode {
-    padding-left: 280px;
-    transition: padding-left 0.25s ease;
+    padding-left: 0;
   }
   /* Remove bottom-nav padding — no floating bottom bar on desktop */
   body.app-mode main {

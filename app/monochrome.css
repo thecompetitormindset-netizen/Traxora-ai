@@ -246,7 +246,11 @@ html[data-theme] [class*="bg-linear-to-"] {
 
 /* ── Navigation geometry ───────────────────────────────────────────────────── */
 @media (min-width: 1024px) {
-  body.app-mode { padding-left: var(--mx-sidebar-w); }
+  /* No rail on any page now, so no space is reserved for one. This rule is
+     in a second stylesheet that loads after globals.css, which is why zeroing
+     the offset there had no effect: equal specificity, later sheet wins, and
+     the content on every tool page still started 280px from the edge. */
+  body.app-mode { padding-left: 0; }
   body.app-mode.sidebar-collapsed { padding-left: 0; }
 }
 .sidebar-desktop { width: var(--mx-sidebar-w) !important; background: var(--mx-rail) !important; border-right: 1px solid var(--mx-line) !important; }
