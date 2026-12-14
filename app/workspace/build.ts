@@ -562,6 +562,26 @@ async function groundFor(text: string): Promise<{ facts: string; used: string[] 
     used.push(`${c.ticker}'s filings`);
   }
 
+  // What has been written lately, when the question is about now.
+  //
+  // A filing is a year old the day it is published. "Why did NVDA drop" is
+  // not a balance-sheet question, and answering it from one — however
+  // accurate the balance sheet — is answering a different question.
+  if (wantsNews(text)) {
+    const sym = candidates[0];
+    const r = await ask<NewsItem[] | { error?: string }>(
+      sym ? `/api/news?symbol=${encodeURIComponent(sym)}` : "/api/news",
+    );
+    // The route answers with an object when the source is down, and an array
+    // when it is not. An empty array is "nothing written", which is a fact;
+    // an object is a failure, which is not.
+    if (r.ok && Array.isArray(r.data) && r.data.length) {
+      facts.push(`HEADLINES ${sym ? `ABOUT ${sym}` : "RIGHT NOW"}, newest first\n${
+        r.data.slice(0, 6).map(n => `  ${n.title} — ${n.source}${n.pubDate ? `, ${plainDate(n.pubDate)}` : ""}`).join("\n")}`);
+      used.push(sym ? `today's headlines about ${sym}` : "today's headlines");
+    }
+  }
+
   // You, when the question is about you.
   //
   // This is the difference between an assistant and a search box. "Should I
@@ -677,6 +697,17 @@ export function tickerCandidates(text: string): string[] {
  */
 export function asksAboutYou(text: string): boolean {
   return /\b(i|i'm|im|i've|ive|i'd|id|my|me|mine|we|we're|our|us)\b/i.test(text);
+}
+
+/**
+ * Whether the question is about now rather than about the accounts.
+ *
+ * Filings are annual and news is hourly, so these answer different
+ * questions. Fetching headlines for every question would be a wasted request
+ * on most of them, and a distraction in the answer.
+ */
+export function wantsNews(text: string): boolean {
+  return /\b(news|headline\w*|happen\w*|lately|recent\w*|today|yesterday|this week|right now|announce\w*|why (is|did|has|are)|drop\w*|fell|falling|plunge\w*|crash\w*|rose|rising|jump\w*|surge\w*|rall\w*|spike\w*|moving|moved)\b/i.test(text);
 }
 
 /**

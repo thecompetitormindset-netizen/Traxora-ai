@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { checkRateLimit } from "@/app/lib/rateLimit";
 import { auth } from "@/auth";
+import { fitFacts } from "@/app/lib/fitFacts";
 import { redactSecrets } from "./redact";
 import { modelsFor, looksLikeBadModel, type ProviderName } from "@/app/lib/chatModels";
 import {
@@ -218,11 +219,10 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({})) as { messages?: unknown; facts?: unknown };
     const messages = sanitizeMessages(body.messages);
 
-    // Figures the app looked up for this question. Capped, because a prompt
-    // is not a place to put a database, and trimmed so an empty string does
-    // not count as having supplied anything.
+    // Figures the app looked up for this question, trimmed so an empty
+    // string does not count as having supplied anything.
     const facts = typeof body.facts === "string" && body.facts.trim()
-      ? body.facts.trim().slice(0, 6000)
+      ? fitFacts(body.facts.trim(), 6000)
       : null;
     if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
       return Response.json({ ok: false, error: "Invalid request." }, { status: 400 });
