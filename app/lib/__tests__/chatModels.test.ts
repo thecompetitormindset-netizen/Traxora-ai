@@ -23,9 +23,11 @@ describe("which models a provider is asked for", () => {
     expect(groq[0]).not.toBe("llama-3.3-70b-versatile");
     expect(groq[groq.length - 1]).toBe("llama-3.3-70b-versatile");
 
+    // Same shape for Gemini, one retirement later: 2.5 Flash was refused to
+    // new keys on 1 December 2026, so it moved to the end rather than out.
     const gemini = modelsFor("gemini", env({}));
-    expect(gemini[0]).toBe("gemini-2.5-flash");
-    expect(gemini).toContain("gemini-2.0-flash");
+    expect(gemini[0]).not.toBe("gemini-2.5-flash");
+    expect(gemini[gemini.length - 1]).toBe("gemini-2.5-flash");
   });
 
   it("lets the environment override, and that override wins outright", () => {
@@ -115,5 +117,41 @@ describe("the endpoints both routes call", () => {
   it("keeps the version prefix each provider actually serves", () => {
     expect(OPENAI_COMPAT_ENDPOINT.deepseek).toContain("/v1/");
     expect(OPENAI_COMPAT_ENDPOINT.groq).toContain("/openai/v1/");
+  });
+});
+
+// Google retired gemini-2.5-flash for new keys on 1 December 2026 and served
+// this deployment the replacement name in the refusal itself. The list is
+// ordered newest-first, which is also least-confirmed-first, and that is only
+// safe because it IS a list: a name that does not exist costs one 404 before
+// the next is tried.
+describe("the Gemini model list after the December 2026 retirement", () => {
+  it("no longer leads with a name new keys are refused", () => {
+    expect(MODEL_CANDIDATES.gemini[0]).not.toBe("gemini-2.5-flash");
+  });
+
+  it("includes the replacement Google named in the refusal", () => {
+    expect(MODEL_CANDIDATES.gemini).toContain("gemini-3.5-flash-lite");
+  });
+
+  it("keeps a spare name for every provider that publishes versioned ones", () => {
+    // The whole point of a list. DeepSeek is left out because it publishes a
+    // single stable alias, deepseek-chat, that it repoints itself — there is
+    // no second name to fall back to, and inventing one would fail slower
+    // rather than not at all.
+    for (const p of ["gemini", "anthropic", "groq"] as const) {
+      expect(MODEL_CANDIDATES[p].length).toBeGreaterThan(1);
+    }
+    expect(MODEL_CANDIDATES.deepseek).toEqual(["deepseek-chat"]);
+  });
+
+  it("treats a retired-model refusal as worth trying another name", () => {
+    // This is what makes the ordering safe, and what the health check now
+    // relies on to walk the list the same way Ask AI does.
+    expect(looksLikeBadModel("404: models/gemini-2.5-flash is no longer available to new users")).toBe(true);
+  });
+
+  it("does not walk the list on a rate limit, which would spend the quota faster", () => {
+    expect(looksLikeBadModel("429: rate limit exceeded")).toBe(false);
   });
 });

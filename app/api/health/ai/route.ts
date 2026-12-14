@@ -4,7 +4,7 @@ export const maxDuration = 45;
 
 import { auth } from "@/auth";
 import { configuredProviders } from "@/app/lib/chatProviders";
-import { MODEL_CANDIDATES, OPENAI_COMPAT_ENDPOINT, type ProviderName } from "@/app/lib/chatModels";
+import { MODEL_CANDIDATES, OPENAI_COMPAT_ENDPOINT, looksLikeBadModel, type ProviderName } from "@/app/lib/chatModels";
 
 // Can Ask AI actually answer, and which provider does the answering?
 //
@@ -132,27 +132,37 @@ export async function GET(req: Request) {
   for (const name of configured) {
     const key = process.env[KEY_ENV[name]];
     if (!key) continue;
-    const model = MODEL_CANDIDATES[name][0];
-    const started = Date.now();
-    try {
-      const res = await PING[name](key, model);
-      const ms = Date.now() - started;
-      if (res.ok) {
-        tried.push({ provider: name, model, ok: true, status: res.status, ms });
-        served = name;
+
+    // Walk the candidate models exactly as Ask AI does, rather than pinging
+    // only the first. Pinging one name reported Gemini as dead the moment
+    // its newest candidate was retired, while Ask AI was quietly succeeding
+    // on the next name down — a red light over a working provider, which is
+    // the same false alarm this route was rewritten to stop giving.
+    for (const model of MODEL_CANDIDATES[name]) {
+      const started = Date.now();
+      try {
+        const res = await PING[name](key, model);
+        const ms = Date.now() - started;
+        if (res.ok) {
+          tried.push({ provider: name, model, ok: true, status: res.status, ms });
+          served = name;
+          break;
+        }
+        const body = await res.text();
+        const detail = redact(body).slice(0, 300);
+        tried.push({ provider: name, model, ok: false, status: res.status, ms, detail });
+        // Only a dead name is worth retrying under another name. Walking the
+        // whole list against a rate limit turns one 429 into four.
+        if (!looksLikeBadModel(`${res.status}: ${detail}`)) break;
+      } catch (e) {
+        tried.push({
+          provider: name, model, ok: false, ms: Date.now() - started,
+          detail: redact((e as Error).message).slice(0, 300),
+        });
         break;
       }
-      const body = await res.text();
-      tried.push({
-        provider: name, model, ok: false, status: res.status, ms,
-        detail: redact(body).slice(0, 300),
-      });
-    } catch (e) {
-      tried.push({
-        provider: name, model, ok: false, ms: Date.now() - started,
-        detail: redact((e as Error).message).slice(0, 300),
-      });
     }
+    if (served) break;
   }
 
   const ok = served !== null;
