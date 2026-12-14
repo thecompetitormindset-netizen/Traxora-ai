@@ -562,6 +562,62 @@ async function groundFor(text: string): Promise<{ facts: string; used: string[] 
     used.push(`${c.ticker}'s filings`);
   }
 
+  // You, when the question is about you.
+  //
+  // This is the difference between an assistant and a search box. "Should I
+  // buy more NVDA" is a different question depending on whether you already
+  // hold it, and until now the model had no way of knowing. Nothing here is
+  // sent unless the question is personal.
+  if (asksAboutYou(text)) {
+    const r = await ask<{ trades?: PaperTrade[] }>("/api/paper-trades");
+    if (r.ok) {
+      const trades = r.data.trades ?? [];
+      const open = trades.filter(t => t.status === "OPEN");
+      const closed = trades.filter(t => t.status === "WIN" || t.status === "LOSS");
+      const pnl = closed
+        .map(t => (t.closePrice == null ? null : (t.closePrice - t.entry) * t.shares * (t.signal === "BUY" ? 1 : -1)))
+        .filter((n): n is number => n !== null);
+      const won = pnl.filter(n => n > 0);
+      const lost = pnl.filter(n => n <= 0);
+
+      const lines = [
+        open.length
+          ? `  open now: ${open.map(t => `${t.symbol} ${t.signal === "BUY" ? "long" : "short"} ${t.shares} at ${money(t.entry)}`).join("; ")}`
+          : "  open now: nothing",
+        closed.length
+          ? `  closed record: ${closed.length} trades, ${money(pnl.reduce((a, b) => a + b, 0))} net, ${share(won.length / closed.length)} of them winners`
+          : "  closed record: no trade has been closed yet",
+        won.length && lost.length
+          ? `  average win ${money(won.reduce((a, b) => a + b, 0) / won.length)} against an average loss of ${money(Math.abs(lost.reduce((a, b) => a + b, 0) / lost.length))}`
+          : null,
+      ].filter(Boolean);
+
+      // Only worth saying if there is a record to speak of. "You have done
+      // nothing" is not a fact that helps answer a question.
+      if (trades.length > 0) {
+        facts.push(`THIS PERSON'S OWN PRACTICE RECORD\n${lines.join("\n")}`);
+        used.push("your own practice record");
+      }
+    }
+  }
+
+  // What the app has found, when the question wants an idea and names no
+  // company. Otherwise a question like "what looks cheap" is answered from
+  // training memory while the screen full of audited answers sits unused.
+  if (candidates.length === 0 && wantsAnIdea(text)) {
+    const r = await ask<{ rows?: ScreenRow[] }>("/api/value-screen?limit=8");
+    if (r.ok) {
+      const rows = (r.data.rows ?? []).filter(c => !c.failure).slice(0, 8);
+      if (rows.length) {
+        facts.push(`THE CHEAPEST THINGS THIS APP HAS FOUND, out of everything it has read\n${rows.map(c =>
+          `  ${c.ticker} — ${c.name ?? "name not filed"}, scored ${c.score ?? "—"} of 100` +
+          (c.payload?.reasons?.[0] ? `, because it ${c.payload.reasons[0].label}` : "") +
+          (c.payload?.warnings?.[0] ? ` (but: ${c.payload.warnings[0].label})` : "")).join("\n")}`);
+        used.push("the companies this app has screened");
+      }
+    }
+  }
+
   // The market, when the question is about it.
   if (/\bmarket|indexe?s|s&p|nasdaq|dow\b/i.test(text)) {
     const r = await ask<Index[] | unknown>("/api/market/indices");
@@ -609,6 +665,28 @@ export function tickerCandidates(text: string): string[] {
     .filter(w => !ORDINARY_WORDS.has(w));
 
   return Array.from(new Set([...marked, ...capitalised])).slice(0, 3);
+}
+
+/**
+ * Whether the question is about the person asking.
+ *
+ * "Should I buy more NVDA" and "is NVDA worth buying" are different
+ * questions, and only the first one needs to know what they already hold.
+ * Their record is not sent otherwise — it is theirs, and padding every
+ * question with it would be both a leak and a distraction.
+ */
+export function asksAboutYou(text: string): boolean {
+  return /\b(i|i'm|im|i've|ive|i'd|id|my|me|mine|we|we're|our|us)\b/i.test(text);
+}
+
+/**
+ * Whether the question wants an idea rather than a verdict.
+ *
+ * Only consulted when no company was named: with a company in the question,
+ * that company is the subject and a list of others is noise.
+ */
+export function wantsAnIdea(text: string): boolean {
+  return /\b(cheap|cheapest|undervalued|bargain|bargains|idea|ideas|suggest|recommend|opportunit\w*|pick|picks|worth buying|what should|anything good|look at|screen\w*|value stocks?)\b/i.test(text);
 }
 
 /**
