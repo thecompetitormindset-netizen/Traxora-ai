@@ -27,9 +27,20 @@ export type ProviderName = "gemini" | "anthropic" | "groq" | "deepseek";
  * the fallback list are for.
  */
 export const MODEL_CANDIDATES: Record<ProviderName, string[]> = {
-  // Free tier is Flash-class. 2.5 Flash is the stable baseline; 2.0 is kept
-  // last because an older project may still be served it.
-  gemini: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
+  // Checked again on 14 December 2026, after a new key was rejected with
+  // "models/gemini-2.5-flash is no longer available to new users. Please
+  // update your code to use models/gemini-3.5-flash-lite". Google routes
+  // existing projects' 2.5 traffic to 3.5 Flash-Lite but refuses new ones
+  // outright, so a fresh key failed on a name an older key still works with.
+  //
+  // Ordered newest first, which is also least-confirmed first: 3.8 Flash is
+  // attested only by third-party write-ups, 3.6 Flash by Google's own model
+  // page, and 3.5 Flash-Lite by the error Google served this deployment —
+  // the strongest evidence of the three. That ordering is safe precisely
+  // because this is a list: a name that does not exist costs one 404 before
+  // the next is tried. 2.5 Flash stays last for a project old enough to
+  // still be served it.
+  gemini: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
 
   anthropic: ["claude-haiku-5-5", "claude-haiku-4-5-20251001"],
 
