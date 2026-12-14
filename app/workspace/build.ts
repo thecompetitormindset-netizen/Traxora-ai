@@ -297,8 +297,7 @@ export async function undervalued(): Promise<Answer> {
       { label: "Best score", value: String(best[0]?.score ?? "—"), hint: "0–100, cheap and sound" },
     ],
     rows,
-    note: "A screen, not advice. Every figure is history; what decides a return is the future. A company below the value of its assets is usually priced that way for a reason — the case against each is shown beside the case for it. Tap a row to open its audited annual report.",
-    more: { label: "the full screener", href: "/value" },
+    note: "A screen, not advice. Every figure is history; what decides a return is the future. A company below the value of its assets is usually priced that way for a reason — the case against each is shown beside the case for it. Open any row for everything its filings said.",
   };
 }
 
@@ -376,7 +375,7 @@ export async function company(symbol: string, name?: string): Promise<Answer> {
     note += "Its filings have not been read yet, so there is nothing here from its accounts.";
   }
 
-  return { title, stats, rows, note, more: { label: "the full read on it", href: `/analysis?symbol=${encodeURIComponent(symbol)}` } };
+  return { title, stats, rows, note };
 }
 
 // ── News ─────────────────────────────────────────────────────────────────────
@@ -399,7 +398,6 @@ export async function news(query?: string): Promise<Answer> {
       href: n.link,
     })),
     note: r.data.length ? "Headlines as published. Tap one to read it at the source." : undefined,
-    more: { label: "the news page", href: "/news" },
   };
 }
 
@@ -424,7 +422,6 @@ export async function market(): Promise<Answer> {
       hint: i.changePercent == null ? undefined : pct(i.changePercent / 100),
     })),
     note: "Prices are delayed.",
-    more: { label: "the market page", href: "/market" },
   };
 }
 
