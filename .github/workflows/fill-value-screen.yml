@@ -163,7 +163,7 @@ jobs:
               "",
               "  the ten that scored highest:",
               (.rows | map(select(.failure == null)) | .[0:10][]
-                | "    \(.score // "–" | tostring | (" " * (3 - length)) + .)  \(.ticker)  \(.name // "")"),
+                | "    \(.score // "–" | tostring | (" " * (3 - length)) + .)  \(.ticker)  \(.name // "")")
             ' 2>/dev/null || echo "  (unexpected shape)"
             echo ""
             echo "  why companies could not be read (across the whole table):"
