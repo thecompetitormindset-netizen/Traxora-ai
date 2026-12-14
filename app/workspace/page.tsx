@@ -283,12 +283,23 @@ export default function SpotlightPage() {
           </div>
         ) : (
           <>
-            <div className="sl-stage">
+            {/* Nothing but the answer.
+                No bar, no buttons, no label — the thing you asked for and
+                nothing around it. Asking again is a keystroke, or a tap on
+                the empty space beside the answer, which is the only way a
+                thumb can reach it once there is no button to press. */}
+            <div
+              className="sl-stage"
+              onClick={e => {
+                const t = e.target as HTMLElement;
+                // Never steal a tap meant for something in the answer: a row
+                // that opens, a filing that opens at the SEC, a table being
+                // scrolled sideways.
+                if (t.closest("button, a, input, textarea, select, table")) return;
+                setSearching(true);
+              }}
+            >
               <AnswerView answer={answer} busy={busy} />
-            </div>
-            <div className="sl-tag">
-              <button onClick={() => setSearching(true)}>ask something else</button>
-              <button onClick={back}>{talk.length ? "new conversation" : "start over"}</button>
             </div>
             {searching && (
               <div className="sl-overlay" role="dialog" aria-modal="true" aria-label="Ask anything">{search}</div>
@@ -296,11 +307,12 @@ export default function SpotlightPage() {
           </>
         )}
 
-        <p className="sl-hint">
-          {!showingAnswer
-            ? <>type a question, a company, or a name · <kbd>enter</kbd></>
-            : <>type to ask again · <kbd>esc</kbd> to go back</>}
-        </p>
+        {/* The hint belongs to the empty screen, where it is an invitation.
+            Over an answer it is one more thing on a screen asked to hold
+            exactly one. */}
+        {!showingAnswer && (
+          <p className="sl-hint">type a question, a company, or a name · <kbd>enter</kbd></p>
+        )}
       </div>
     </PaywallGuard>
   );
