@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Answer, Deep, Row } from "./answer";
+import type { Answer, Deep, Row, Stat } from "./answer";
 
 // One way of drawing an answer, whatever was asked.
 //
@@ -40,15 +40,14 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
       {answer.summary && <p className="an-summary">{answer.summary}</p>}
 
       {answer.stats && answer.stats.length > 0 && (
-        <div className="an-stats">
-          {answer.stats.map(s => (
-            <div key={s.label} className="an-stat">
-              <div className="an-stat-label">{s.label}</div>
-              <div className="an-stat-value">{s.value}</div>
-              {s.hint && <div className="an-stat-hint">{s.hint}</div>}
+        <>
+          {answer.stats.filter(s => s.lead).map(s => <StatView key={s.label} stat={s} />)}
+          {answer.stats.some(s => !s.lead) && (
+            <div className="an-stats">
+              {answer.stats.filter(s => !s.lead).map(s => <StatView key={s.label} stat={s} />)}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {answer.rows && answer.rows.length > 0 && (
@@ -79,6 +78,36 @@ export function AnswerView({ answer, busy }: { answer: Answer | null; busy: bool
  * page. The breakdown was built with the list, so opening it waits for
  * nothing.
  */
+/**
+ * A figure, at the size it deserves.
+ *
+ * The lead one stands alone and large; the rest sit in a row of smaller
+ * tiles. Either can be opened if there is something behind it, because a
+ * number with no way to ask where it came from is a number you have to take
+ * on trust.
+ */
+function StatView({ stat }: { stat: Stat }) {
+  const [open, setOpen] = useState(false);
+  const cls = stat.lead ? "an-stat is-lead" : "an-stat";
+
+  const inner = (
+    <>
+      <span className="an-stat-label">{stat.label}</span>
+      <span className="an-stat-value">{stat.value}</span>
+      {stat.hint && <span className="an-stat-hint">{stat.hint}</span>}
+      {stat.deep && <span className="an-stat-more">{open ? "less" : "where this comes from"}</span>}
+    </>
+  );
+
+  if (!stat.deep) return <div className={cls}>{inner}</div>;
+  return (
+    <div className={`${cls} is-open-able`}>
+      <button className="an-stat-btn" aria-expanded={open} onClick={() => setOpen(o => !o)}>{inner}</button>
+      {open && <DeepView deep={stat.deep} />}
+    </div>
+  );
+}
+
 function RowView({ row }: { row: Row }) {
   const [open, setOpen] = useState(false);
 
@@ -96,7 +125,7 @@ function RowView({ row }: { row: Row }) {
 
   if (row.deep) {
     return (
-      <li className="an-row">
+      <li className={row.lead ? "an-row is-lead" : "an-row"}>
         <button className="an-row-link" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           {inner}
         </button>
@@ -106,7 +135,7 @@ function RowView({ row }: { row: Row }) {
   }
 
   return (
-    <li className="an-row">
+    <li className={row.lead ? "an-row is-lead" : "an-row"}>
       {row.href
         ? <a href={row.href} target="_blank" rel="noopener noreferrer" className="an-row-link">{inner}</a>
         : <div className="an-row-link is-static">{inner}</div>}
