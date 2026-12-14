@@ -151,7 +151,10 @@ jobs:
           # is a statement about this job, not about what a reader will see.
           echo ""
           echo "═══════════ what the screen holds ═══════════"
-          screen=$(curl -sS --max-time 60 "$site/api/value-screen?limit=200") || screen=""
+          # Light, and only ten. Asking for two hundred rows with every filed year
+            # attached produced a response the summary could not read back, so the
+            # run finished without ever saying what was in the screen.
+            screen=$(curl -sS --max-time 60 "$site/api/value-screen?limit=10&light=1") || screen=""
           if [ -z "$screen" ]; then
             echo "  (could not read it back)"
           else
@@ -161,11 +164,12 @@ jobs:
               "  the ten that scored highest:",
               (.rows | map(select(.failure == null)) | .[0:10][]
                 | "    \(.score // "–" | tostring | (" " * (3 - length)) + .)  \(.ticker)  \(.name // "")"),
-              "",
-              "  why companies could not be read:"
             ' 2>/dev/null || echo "  (unexpected shape)"
+            echo ""
+            echo "  why companies could not be read (across the whole table):"
+            fails=$(curl -sS --max-time 60 "$site/api/value-screen?limit=400&light=1&failures=1") || fails=""
             # Grouped, because a hundred identical reasons is one fact.
-            printf '%s' "$screen" | jq -r '
+            printf '%s' "$fails" | jq -r '
               [.rows[] | select(.failure != null) | .failure
                 | if test("ticker map") then "not an SEC filer under that ticker"
                   elif test("404") then "no filings at that CIK"

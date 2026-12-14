@@ -111,9 +111,29 @@ export async function GET(req: Request) {
   }
 
   const freshCutoff = Date.now() - STALE_AFTER_DAYS * 86_400_000;
+
+  /**
+   * A failure that will never stop failing.
+   *
+   * The universe is every symbol the app can price, which includes funds and
+   * trusts that file nothing with the SEC. Those were retried on every call
+   * for ever, because a stored failure was never counted as "already looked
+   * at" — so the last hundred calls of a four-hundred-call run read nothing
+   * and failed the same twelve companies over and over.
+   *
+   * Being absent from SEC's ticker map, or having no filings at that CIK, is
+   * not a transient condition. Those are left alone for a fortnight like
+   * anything else. A refusal or a timeout still retries immediately.
+   */
+  const permanent = (why: string | null) =>
+    !!why && /ticker map|HTTP 404|not an SEC filer/i.test(why);
+
   const fresh = new Set(
     (existing ?? [])
-      .filter(r => !r.failure && r.screened_at && Date.parse(r.screened_at) > freshCutoff)
+      .filter(r => {
+        if (!r.screened_at || Date.parse(r.screened_at) <= freshCutoff) return false;
+        return !r.failure || permanent(r.failure);
+      })
       .map(r => String(r.ticker).toUpperCase()),
   );
 
