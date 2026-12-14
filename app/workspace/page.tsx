@@ -38,6 +38,7 @@ const INTENTS: Intent[] = [
   { kind: "answer", id: "market",      label: "the market",  blurb: "Where the big indexes stand",                       run: () => build.market() },
   { kind: "answer", id: "news",        label: "news",        blurb: "What is being written, and about what",             run: () => build.news() },
   { kind: "answer", id: "me",          label: "how am i doing", blurb: "Your own trading, told straight",                 run: () => build.howAmIDoing() },
+  { kind: "answer", id: "proof",       label: "do the signals work", blurb: "This app's own picks, graded against what happened", run: () => build.doTheSignalsWork() },
 
   { kind: "tool", id: "practice", label: "practice trading", blurb: "Trade with fake money",            href: "/paper" },
   { kind: "tool", id: "journal",  label: "journal",          blurb: "What you did, and why",            href: "/journal" },
@@ -109,9 +110,23 @@ export default function SpotlightPage() {
       ...intentHits.slice(0, 5).map(i => ({ kind: "intent" as const, intent: i })),
       ...symbols.slice(0, 5).map(h => ({ kind: "symbol" as const, hit: h })),
     ];
-    const reads = /\s/.test(q) || q.endsWith("?") || q.length > 14;
     const askIt: Choice = { kind: "ask", text: q };
-    return found.length === 0 || reads ? [askIt, ...found] : [...found, askIt];
+    if (found.length === 0) return [askIt];
+
+    // Something here is called almost exactly this.
+    //
+    // "more than one word" was the whole test for whether text is a question,
+    // which sent "do the signals work" to the model even though an answer
+    // built for that question was sitting right there. A name that starts
+    // with, or plainly contains, what was typed wins regardless of how many
+    // words it has.
+    const named = intentHits[0];
+    const label = named?.label.toLowerCase() ?? "";
+    const q2 = q.toLowerCase();
+    const namedPlainly = Boolean(named) && (label.startsWith(q2) || label.includes(q2) || q2.includes(label));
+
+    const reads = /\s/.test(q) || q.endsWith("?") || q.length > 14;
+    return reads && !namedPlainly ? [askIt, ...found] : [...found, askIt];
   }, [query, intentHits, symbols]);
 
   // Companies, debounced, and only for text that could be a ticker.

@@ -660,3 +660,91 @@ export async function howAmIDoing(): Promise<Answer> {
     note: "Pretend money at real prices. This is arithmetic on what you did — not a judgement, and not advice.",
   };
 }
+
+// ── Whether the app's own picks were any good ────────────────────────────────
+
+type Record_ = { count: number; hitRate: number | null; avgReturn: number | null };
+
+/**
+ * The app's own record, graded against what actually happened.
+ *
+ * This exists because the question "is your method any good?" should be
+ * answerable from inside the app rather than argued about. The picks are
+ * stored when they are made, with the price at the time, and resolved later
+ * against the real outcome — so this is a scorecard nobody can quietly
+ * rewrite after the fact.
+ *
+ * Two rules, and both cost the app something:
+ *
+ * A record under thirty resolved picks is reported as too small to mean
+ * anything, however flattering it looks. Twelve calls going well is noise,
+ * and presenting it as evidence would be the most profitable lie this app
+ * could tell.
+ *
+ * A losing record is stated as plainly as a winning one, in the same words
+ * and the same size of type.
+ */
+const ENOUGH_TO_JUDGE = 30;
+
+export async function doTheSignalsWork(): Promise<Answer> {
+  const r = await ask<{ available?: boolean; record?: Record_ | null }>("/api/market/daily-picks");
+  if (!r.ok) {
+    return {
+      title: "Do the signals actually work?",
+      failure: r.why,
+      note: "This is a failure to read the record, not a record of failure.",
+    };
+  }
+
+  const rec = r.data.record;
+  if (!rec || rec.count === 0) {
+    return {
+      title: "Do the signals actually work?",
+      summary: "No pick has been made and resolved yet, so there is nothing to grade.",
+      note: "Picks are stored with the price at the time they are made, and scored later against what actually happened. Until some have resolved, any claim about the method would be a claim about nothing.",
+    };
+  }
+
+  const tooFew = rec.count < ENOUGH_TO_JUDGE;
+  const hit = rec.hitRate;
+  const avg = rec.avgReturn;
+
+  const verdict = tooFew
+    ? `Not enough to judge. ${rec.count} resolved pick${rec.count === 1 ? "" : "s"} is noise, whichever way it points.`
+    : avg === null
+    ? "Resolved, but without a usable average return."
+    : avg > 0
+    ? `Over ${rec.count} resolved picks, the average one moved ${pct(avg / 100)} in the direction it was called.`
+    : `Over ${rec.count} resolved picks, the average one moved ${pct(avg / 100)} in the direction it was called — against the call, not for it.`;
+
+  return {
+    title: "Do the signals actually work?",
+    stats: [
+      {
+        label: tooFew ? "Too few to judge" : (avg ?? 0) > 0 ? "Average move, in the direction called" : "Average move, against the call",
+        value: avg === null ? "—" : pct(avg / 100),
+        hint: `across ${rec.count} resolved pick${rec.count === 1 ? "" : "s"}`,
+        lead: true,
+        deep: {
+          sections: [{
+            heading: "How this is graded",
+            blurb: "A pick is stored the moment it is made, with the price at the time and the direction called. It is resolved later against the real price. Nothing is scored after the fact and nothing is excluded for being embarrassing.",
+            details: [
+              { label: "Resolved picks", value: String(rec.count) },
+              { label: "Called correctly", value: hit === null ? "—" : `${hit}%` },
+              { label: "Average move", value: avg === null ? "—" : pct(avg / 100), hint: "in the direction called" },
+              { label: "Enough to judge?", value: tooFew ? `No — under ${ENOUGH_TO_JUDGE}` : "Yes" },
+            ],
+          }, {
+            heading: "Why a short record is not evidence",
+            blurb: `Twelve good calls and twelve bad ones look identical at this sample size — a coin lands the same way eight times out of twelve often enough that nobody should be impressed. ${ENOUGH_TO_JUDGE} resolved picks is the floor used here, and it is low rather than generous.`,
+          }],
+        },
+      },
+      { label: "Called correctly", value: hit === null ? "—" : `${hit}%`, hint: "of resolved picks" },
+      { label: "Resolved", value: String(rec.count), hint: "picks graded so far" },
+    ],
+    summary: verdict,
+    note: "Graded against what actually happened, not against what was expected. A losing record is shown the same size as a winning one — the point of keeping score is that it can come out badly.",
+  };
+}
