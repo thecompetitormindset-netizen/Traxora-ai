@@ -337,9 +337,12 @@ type Quote = {
 };
 
 export async function company(symbol: string, name?: string): Promise<Answer> {
+  // Only this company's row. Asking for four hundred rows, each carrying
+  // every filed year and every filing link, to find one of them was most of
+  // why a company took so long to appear.
   const [q, s] = await Promise.all([
     ask<Quote>(`/api/quote?symbol=${encodeURIComponent(symbol)}`),
-    ask<{ rows?: ScreenRow[] }>(`/api/value-screen?limit=400`),
+    ask<{ rows?: ScreenRow[] }>(`/api/value-screen?ticker=${encodeURIComponent(symbol)}&limit=1`),
   ]);
 
   const title = name ? `${symbol} · ${name}` : symbol;
@@ -431,20 +434,35 @@ export async function news(query?: string): Promise<Answer> {
 
 // ── The market ───────────────────────────────────────────────────────────────
 
-type Index = { symbol?: string; name?: string; price?: number | null; changePercent?: number | null };
+/**
+ * What /api/market/indices actually returns.
+ *
+ * It was written here from memory as { name, changePercent } and the endpoint
+ * serves { label, change } — so every row rendered as a bare ticker with no
+ * move beside it, which is what "I cannot see the market contents" looked
+ * like. The shape is copied from the route now, not recalled.
+ */
+type Index = { symbol?: string; label?: string; price?: number | null; change?: number | null };
 
 /** What each index actually measures, for anyone who has never been told. */
 const INDEX_NOTES: Record<string, string> = {
-  "^GSPC": "The five hundred largest companies listed in America, weighted by size. When people say \u201cthe market\u201d, this is usually what they mean.",
-  "^IXIC": "Everything listed on the Nasdaq exchange — heavily weighted towards technology, so it swings further than the S&P in both directions.",
-  "^DJI":  "Thirty large American companies, weighted by share price rather than size, which is why a single expensive share can move it more than a far larger company.",
-  "^RUT":  "Two thousand smaller American companies. It tells you how the part of the market nobody discusses is doing.",
-  "^VIX":  "How much movement traders are paying to protect themselves against over the next month. It rises when people are frightened.",
+  SPY: "The five hundred largest companies listed in America, weighted by size. When people say \u201cthe market\u201d, this is usually what they mean.",
+  QQQ: "The hundred largest non-financial companies on the Nasdaq — heavily weighted towards technology, so it swings further than the S&P in both directions.",
+  DIA: "Thirty large American companies, weighted by share price rather than size, which is why one expensive share can move it more than a far larger company.",
+  GLD: "Gold. It is here because it tends to move when people are nervous about everything else.",
+  "BTC-USD": "Bitcoin. Traded around the clock, including when every market above is shut.",
 };
 
 export async function market(): Promise<Answer> {
   const r = await ask<Index[] | { error?: string }>("/api/market/indices");
-  if (!r.ok) return { title: "The market", failure: r.why };
+  if (!r.ok) {
+    const signedOut = /401|unauthor/i.test(r.why);
+    return {
+      title: "The market",
+      failure: signedOut ? "The market board is only served to a signed-in account." : r.why,
+      note: signedOut ? "Sign in and ask again." : undefined,
+    };
+  }
   const list = Array.isArray(r.data) ? r.data : [];
   if (list.length === 0) {
     return { title: "The market", failure: "The index data came back empty, which usually means the source could not be reached." };
@@ -453,7 +471,7 @@ export async function market(): Promise<Answer> {
   // The one that moved most leads, because "where the market stands" is
   // mostly a question about what moved.
   const ranked = [...list].sort(
-    (a, b) => Math.abs(b.changePercent ?? 0) - Math.abs(a.changePercent ?? 0),
+    (a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0),
   );
 
   const explain = (i: Index): Deep => ({
@@ -462,8 +480,8 @@ export async function market(): Promise<Answer> {
       blurb: INDEX_NOTES[(i.symbol ?? "").toUpperCase()]
         ?? "A basket of companies, quoted as one number so a whole market can be talked about at once.",
       details: [
-        { label: "Level", value: i.price == null ? "—" : i.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) },
-        { label: "Move today", value: i.changePercent == null ? "—" : pct(i.changePercent / 100) },
+        { label: "Price", value: money(i.price ?? null) },
+        { label: "Move today", value: i.change == null ? "—" : pct(i.change / 100) },
       ],
     }],
   });
@@ -472,9 +490,9 @@ export async function market(): Promise<Answer> {
     title: "The market",
     summary: "Where the big indexes stand.",
     stats: ranked.slice(0, 5).map((i, n) => ({
-      label: i.name ?? i.symbol ?? "—",
-      value: i.price == null ? "—" : i.price.toLocaleString(undefined, { maximumFractionDigits: 2 }),
-      hint: i.changePercent == null ? undefined : `${pct(i.changePercent / 100)} today`,
+      label: i.label ?? i.symbol ?? "—",
+      value: money(i.price ?? null),
+      hint: i.change == null ? "no move reported" : `${pct(i.change / 100)} today`,
       lead: n === 0,
       deep: explain(i),
     })),
