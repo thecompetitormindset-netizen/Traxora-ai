@@ -121,6 +121,17 @@ export function pct(v: number | null | undefined, digits = 1): string {
   return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
 }
 
+/**
+ * A share of something, not a change in it.
+ *
+ * pct() prefixes a sign because a market move needs one. A win rate does
+ * not — "a win rate of +50%" reads as having improved by half.
+ */
+export function share(v: number | null | undefined, digits = 0): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return `${(v * 100).toFixed(digits)}%`;
+}
+
 export function plainDate(iso: string | null | undefined): string {
   if (!iso) return "";
   const t = Date.parse(iso);
