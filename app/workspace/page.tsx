@@ -90,6 +90,8 @@ export default function SpotlightPage() {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [searching, setSearching] = useState(true);
+  /** What has been asked and answered, so a follow-up has context. */
+  const [talk, setTalk] = useState<build.Turn[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -143,19 +145,35 @@ export default function SpotlightPage() {
     const typed = query.trim();
     setQuery("");
     setCursor(0);
-    if (c.kind === "ask") { void show(() => build.question(c.text)); return; }
+    if (c.kind === "ask") {
+      const prior = talk;
+      void show(async () => {
+        const a = await build.question(c.text, prior);
+        if (a.summary && !a.failure) {
+          const next: build.Turn[] = [
+            ...prior,
+            { role: "user", content: c.text },
+            { role: "assistant", content: a.summary },
+          ];
+          setTalk(next.slice(-12));
+        }
+        return a;
+      });
+      return;
+    }
     if (c.kind === "symbol") { void show(() => build.company(c.hit.symbol, c.hit.name)); return; }
     if (c.intent.kind === "tool") { window.location.href = c.intent.href; return; }
     const run = c.intent.run;
     void show(() => run());
     void typed;
-  }, [show, query]);
+  }, [show, query, talk]);
 
   const back = useCallback(() => {
     setAnswer(null);
     setSearching(true);
     setQuery("");
     setCursor(0);
+    setTalk([]);
   }, []);
 
   // Typing anywhere searches — except where the keystroke belongs to a field.
@@ -228,11 +246,13 @@ export default function SpotlightPage() {
                   {c.kind === "intent" ? c.intent.label : c.kind === "symbol" ? c.hit.symbol : `Ask: ${c.text}`}
                 </span>
                 <span className="sl-hit-blurb">
-                  {c.kind === "intent" ? c.intent.blurb : c.kind === "symbol" ? c.hit.name : "Put the question to Ask AI"}
+                  {c.kind === "intent" ? c.intent.blurb
+                    : c.kind === "symbol" ? c.hit.name
+                    : talk.length ? "Carries on from what you just asked" : "Answered here"}
                 </span>
               </span>
               {c.kind === "symbol" && <span className="sl-hit-tag">{c.hit.type}</span>}
-              {c.kind === "ask" && <span className="sl-hit-tag">ask ai</span>}
+              {c.kind === "ask" && <span className="sl-hit-tag">{talk.length ? "follow up" : "answer this"}</span>}
               {c.kind === "intent" && c.intent.kind === "tool" && <span className="sl-hit-tag">opens a tool</span>}
               <span className="sl-hit-key">enter</span>
             </button>
@@ -268,7 +288,7 @@ export default function SpotlightPage() {
             </div>
             <div className="sl-tag">
               <button onClick={() => setSearching(true)}>ask something else</button>
-              <button onClick={back}>start over</button>
+              <button onClick={back}>{talk.length ? "new conversation" : "start over"}</button>
             </div>
             {searching && (
               <div className="sl-overlay" role="dialog" aria-modal="true" aria-label="Ask anything">{search}</div>
