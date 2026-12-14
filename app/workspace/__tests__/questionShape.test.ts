@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksAboutYou, wantsAnIdea } from "../build";
+import { asksAboutYou, wantsAnIdea, wantsNews } from "../build";
 
 // What a question needs to be answered well is not the same for every
 // question. These two decide what gets fetched and handed to the model, so
@@ -40,5 +40,22 @@ describe("whether a question wants an idea rather than a verdict", () => {
   it("does not treat an explanation as a request for picks", () => {
     expect(wantsAnIdea("what does book value mean")).toBe(false);
     expect(wantsAnIdea("how much should i risk per trade")).toBe(false);
+  });
+});
+
+describe("whether a question is about now rather than about the accounts", () => {
+  it("knows a question about something that just happened", () => {
+    // A filing is a year old the day it is published, so answering this from
+    // one — however accurate — answers a different question.
+    expect(wantsNews("why did NVDA drop today?")).toBe(true);
+    expect(wantsNews("any news on AAPL")).toBe(true);
+    expect(wantsNews("what happened this week")).toBe(true);
+    expect(wantsNews("why is the market falling")).toBe(true);
+  });
+
+  it("does not fetch headlines for a question the accounts answer", () => {
+    expect(wantsNews("is NVDA cheap?")).toBe(false);
+    expect(wantsNews("what does price to book mean")).toBe(false);
+    expect(wantsNews("how much debt does it carry")).toBe(false);
   });
 });
