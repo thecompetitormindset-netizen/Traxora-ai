@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { modelsFor, looksLikeBadModel, MODEL_CANDIDATES, MODEL_ENV } from "../chatModels";
+import { modelsFor, looksLikeBadModel, MODEL_CANDIDATES, MODEL_ENV, OPENAI_COMPAT_ENDPOINT } from "../chatModels";
 
 // Every model name in this app expired at roughly the same time, so Ask AI
 // failed on every provider at once and looked like a broken feature rather
@@ -83,5 +83,37 @@ describe("knowing when the model name is the problem", () => {
   it("does not fire on an empty or unrelated message", () => {
     expect(looksLikeBadModel("")).toBe(false);
     expect(looksLikeBadModel("something went wrong")).toBe(false);
+  });
+});
+
+// Ask AI and the health check used to each write out their own URLs, and
+// they drifted: Gemini was called at the OpenAI-compatible endpoint with a
+// Bearer token by one and the native generateContent endpoint with the key
+// in the query string by the other, and DeepSeek was pinged at
+// /chat/completions while Ask AI used /v1/chat/completions. A check that
+// calls somewhere else than the thing it is checking can pass while the
+// feature is broken, which is worse than having no check.
+describe("the endpoints both routes call", () => {
+  it("covers every provider that speaks the OpenAI protocol", () => {
+    // Anthropic is reached through its SDK, so it has no URL here. Every
+    // other provider must, or a caller falls back to writing its own again.
+    const needed = (["gemini", "groq", "deepseek"] as const);
+    for (const p of needed) {
+      expect(OPENAI_COMPAT_ENDPOINT[p]).toMatch(/^https:\/\//);
+    }
+    expect(Object.keys(OPENAI_COMPAT_ENDPOINT).sort()).toEqual([...needed].sort());
+  });
+
+  it("asks Gemini for the OpenAI-compatible endpoint, not the native one", () => {
+    // The native endpoint takes its key in the query string and a different
+    // request shape. Pinging it proves nothing about the path Ask AI uses.
+    expect(OPENAI_COMPAT_ENDPOINT.gemini).toContain("/openai/chat/completions");
+    expect(OPENAI_COMPAT_ENDPOINT.gemini).not.toContain("generateContent");
+    expect(OPENAI_COMPAT_ENDPOINT.gemini).not.toContain("key=");
+  });
+
+  it("keeps the version prefix each provider actually serves", () => {
+    expect(OPENAI_COMPAT_ENDPOINT.deepseek).toContain("/v1/");
+    expect(OPENAI_COMPAT_ENDPOINT.groq).toContain("/openai/v1/");
   });
 });

@@ -4,7 +4,7 @@ export const maxDuration = 45;
 
 import { auth } from "@/auth";
 import { configuredProviders } from "@/app/lib/chatProviders";
-import { MODEL_CANDIDATES, type ProviderName } from "@/app/lib/chatModels";
+import { MODEL_CANDIDATES, OPENAI_COMPAT_ENDPOINT, type ProviderName } from "@/app/lib/chatModels";
 
 // Can Ask AI actually answer, and which provider does the answering?
 //
@@ -16,16 +16,25 @@ import { MODEL_CANDIDATES, type ProviderName } from "@/app/lib/chatModels";
 // it sends you looking in the wrong place.
 //
 // It now asks the question the chat route actually asks: which providers have
-// keys, and does the first one that answers, answer? Each is tried exactly as
-// Ask AI tries them, so a green light here means a green light there.
+// keys, and does the first one that answers, answer? Each is called at the
+// same endpoint, with the same auth, as Ask AI calls it — so a green light
+// here means a green light there. That parity is the whole value of this
+// route and it has to be checked when either side changes.
 
 /** A provider's own endpoint, called the cheapest way that proves it works. */
 const PING: Record<ProviderName, (key: string, model: string) => Promise<Response>> = {
+  // Gemini's OpenAI-compatible endpoint with a Bearer token, because that is
+  // what Ask AI calls. This used to ping the native generateContent endpoint
+  // with the key in the query string — a different URL, a different auth
+  // method and a different request shape — so a key could pass here and fail
+  // where it mattered, or the reverse. A check that disagrees with the thing
+  // it is checking sends you looking in the wrong place, which is the one
+  // job it has.
   gemini: (key, model) =>
-    fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+    fetch(OPENAI_COMPAT_ENDPOINT.gemini, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: "ping" }] }], generationConfig: { maxOutputTokens: 1 } }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
       signal: AbortSignal.timeout(12_000),
     }),
 
@@ -38,7 +47,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
     }),
 
   groq: (key, model) =>
-    fetch("https://api.groq.com/openai/v1/chat/completions", {
+    fetch(OPENAI_COMPAT_ENDPOINT.groq, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
@@ -46,7 +55,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
     }),
 
   deepseek: (key, model) =>
-    fetch("https://api.deepseek.com/chat/completions", {
+    fetch(OPENAI_COMPAT_ENDPOINT.deepseek, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),

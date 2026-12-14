@@ -41,6 +41,25 @@ export const MODEL_CANDIDATES: Record<ProviderName, string[]> = {
   deepseek: ["deepseek-chat"],
 };
 
+/**
+ * Where each provider is called, for the providers that speak the
+ * OpenAI-compatible protocol.
+ *
+ * This is shared rather than written out in each caller because it already
+ * drifted once: Ask AI called Gemini's OpenAI-compatible endpoint with a
+ * Bearer token while the health check pinged the native generateContent
+ * endpoint with the key in the query string. Two different URLs, two
+ * different auth methods — so the check that was supposed to tell you whether
+ * Ask AI worked was testing something else, and a bad key could pass it.
+ *
+ * Anthropic is absent because it is reached through its SDK, not a URL.
+ */
+export const OPENAI_COMPAT_ENDPOINT: Record<Exclude<ProviderName, "anthropic">, string> = {
+  gemini:   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  groq:     "https://api.groq.com/openai/v1/chat/completions",
+  deepseek: "https://api.deepseek.com/v1/chat/completions",
+};
+
 /** The environment variable that overrides a provider's model. */
 export const MODEL_ENV: Record<ProviderName, string> = {
   gemini:    "GEMINI_MODEL",
