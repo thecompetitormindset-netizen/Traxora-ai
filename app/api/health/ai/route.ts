@@ -4,7 +4,7 @@ export const maxDuration = 45;
 
 import { auth } from "@/auth";
 import { configuredProviders } from "@/app/lib/chatProviders";
-import { MODEL_CANDIDATES, OPENAI_COMPAT_ENDPOINT, looksLikeBadModel, type ProviderName } from "@/app/lib/chatModels";
+import { MODEL_CANDIDATES, OPENAI_COMPAT_ENDPOINT, PROVIDER_TIMEOUT_MS, looksLikeBadModel, type ProviderName } from "@/app/lib/chatModels";
 
 // Can Ask AI actually answer, and which provider does the answering?
 //
@@ -35,7 +35,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     }),
 
   anthropic: (key, model) =>
@@ -43,7 +43,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     }),
 
   groq: (key, model) =>
@@ -51,7 +51,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     }),
 
   deepseek: (key, model) =>
@@ -59,7 +59,7 @@ const PING: Record<ProviderName, (key: string, model: string) => Promise<Respons
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     }),
 };
 

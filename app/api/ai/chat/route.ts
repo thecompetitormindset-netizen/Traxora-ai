@@ -3,7 +3,7 @@ import { checkRateLimit } from "@/app/lib/rateLimit";
 import { auth } from "@/auth";
 import { fitFacts } from "@/app/lib/fitFacts";
 import { redactSecrets } from "./redact";
-import { modelsFor, looksLikeBadModel, OPENAI_COMPAT_ENDPOINT, type ProviderName } from "@/app/lib/chatModels";
+import { modelsFor, looksLikeBadModel, OPENAI_COMPAT_ENDPOINT, PROVIDER_TIMEOUT_MS, type ProviderName } from "@/app/lib/chatModels";
 import {
   firstReply, NoProviderConfigured, AllProvidersFailed, type Provider,
 } from "@/app/lib/chatProviders";
@@ -84,6 +84,10 @@ async function callOpenAICompat(url: string, key: string, model: string, message
       max_tokens: 1024,
       messages: [{ role: "system", content: system }, ...messages],
     }),
+    // Without this a provider that hangs holds the whole question until the
+    // route's own limit kills it, and the three providers behind it are
+    // never asked.
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => res.statusText);
@@ -138,9 +142,10 @@ function providers(system: string): ChatProvider[] {
     name: "anthropic",
     run: m => withModelFallback("anthropic", async model => {
       const client = new Anthropic({ apiKey: anthropicKey });
-      const res = await client.messages.create({
-        model, max_tokens: 1024, system, messages: m,
-      });
+      const res = await client.messages.create(
+        { model, max_tokens: 1024, system, messages: m },
+        { signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) },
+      );
       return res.content
         .filter(b => b.type === "text")
         .map(b => (b as { type: "text"; text: string }).text)
