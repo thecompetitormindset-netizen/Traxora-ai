@@ -8,7 +8,7 @@
 // project: a failure is never returned as an empty list, and a figure that was
 // not reported is a dash rather than a zero.
 
-import { ask, money, pct, plainDate, type Answer, type Deep, type Row } from "./answer";
+import { ask, money, pct, share, plainDate, type Answer, type Deep, type Row } from "./answer";
 
 // ── Undervalued companies ────────────────────────────────────────────────────
 
@@ -518,4 +518,145 @@ export async function question(text: string, history: Turn[] = []): Promise<Answ
   } catch (e) {
     return { title: text, failure: `The answer could not be fetched: ${(e as Error).message}` };
   }
+}
+
+// ── How you are actually doing ───────────────────────────────────────────────
+
+type PaperTrade = {
+  symbol: string;
+  signal: "BUY" | "SELL";
+  entry: number;
+  shares: number;
+  status?: "PENDING" | "OPEN" | "WIN" | "LOSS";
+  closePrice?: number;
+  closedAt?: number;
+  time: number;
+  exitReason?: "stop" | "target" | "manual";
+};
+
+const DEFAULT_START = 100_000;
+
+/**
+ * Your own trading, told straight.
+ *
+ * This is the one answer that is about the reader rather than the market, and
+ * the only one where flattery would cost them money. So it says the plain
+ * number first — including when that number is bad — and then the one or two
+ * things the record actually shows, with no encouragement attached.
+ *
+ * Every figure is computed from the trades themselves. Nothing here is a
+ * judgement the app has formed about you; it is arithmetic on what you did.
+ */
+export async function howAmIDoing(): Promise<Answer> {
+  const r = await ask<{ trades?: PaperTrade[] } | { error?: string }>("/api/paper-trades");
+  if (!r.ok) {
+    return {
+      title: "How you are doing",
+      failure: r.why,
+      note: "Practice trades are kept against your account, so this needs you signed in.",
+    };
+  }
+
+  const trades = (r.data as { trades?: PaperTrade[] }).trades ?? [];
+  const closed = trades.filter(t => t.status === "WIN" || t.status === "LOSS");
+  const open = trades.filter(t => t.status === "OPEN");
+
+  if (trades.length === 0) {
+    return {
+      title: "How you are doing",
+      summary: "You have not placed a practice trade yet, so there is nothing to tell you.",
+      note: "Practice trading uses pretend money at real prices. Nothing here risks a cent.",
+    };
+  }
+
+  const pnl = (t: PaperTrade): number | null => {
+    if (t.closePrice == null) return null;
+    const dir = t.signal === "BUY" ? 1 : -1;
+    return (t.closePrice - t.entry) * t.shares * dir;
+  };
+
+  const results = closed.map(pnl).filter((n): n is number => n !== null);
+  const net = results.reduce((a, b) => a + b, 0);
+  const won = results.filter(n => n > 0);
+  const lost = results.filter(n => n <= 0);
+  const avgWin = won.length ? won.reduce((a, b) => a + b, 0) / won.length : null;
+  const avgLoss = lost.length ? lost.reduce((a, b) => a + b, 0) / lost.length : null;
+
+  // The things a record can actually show, said only when the record shows
+  // them. No encouragement, and no lesson invented to fill a gap.
+  const observations: Row[] = [];
+
+  if (avgWin !== null && avgLoss !== null && Math.abs(avgLoss) > avgWin && lost.length >= 2) {
+    observations.push({
+      key: "sizing",
+      title: "Your losses are bigger than your wins",
+      subtitle: `The average win is ${money(avgWin)}; the average loss is ${money(Math.abs(avgLoss))}.`,
+      detail: "Winning more often than not cannot save a record where this is true. It is the single most common way a run of good picks still ends down.",
+    });
+  }
+
+  const stopped = closed.filter(t => t.exitReason === "stop").length;
+  const manual = closed.filter(t => t.exitReason === "manual").length;
+  if (manual > stopped && manual >= 3) {
+    observations.push({
+      key: "manual",
+      title: "You close most positions by hand",
+      subtitle: `${manual} closed manually against ${stopped} that hit a stop.`,
+      detail: "Deciding where to get out before you are in is the point of a stop. Closing by hand means the decision is made while the position is moving, which is the hardest moment to make it well.",
+    });
+  }
+
+  if (won.length && lost.length) {
+    const rate = won.length / results.length;
+    observations.push({
+      key: "rate",
+      title: `${won.length} of ${results.length} finished trades made money`,
+      subtitle: `A win rate of ${share(rate)}.`,
+      detail: net >= 0
+        ? "And the record is up overall, so the sizing is carrying it."
+        : "And the record is down overall, which means the size of the losses matters more here than how often you are right.",
+    });
+  }
+
+  if (open.length) {
+    observations.push({
+      key: "open",
+      title: `${open.length} position${open.length === 1 ? "" : "s"} still open`,
+      subtitle: open.map(t => t.symbol).join(", "),
+      detail: "Nothing above counts these. An open position has not cost or made anything until it is closed.",
+    });
+  }
+
+  const pctMove = net / DEFAULT_START;
+
+  return {
+    title: "How you are doing",
+    stats: [
+      {
+        label: net >= 0 ? "Up, on finished trades" : "Down, on finished trades",
+        value: money(net),
+        hint: `${pct(pctMove)} of the ${money(DEFAULT_START)} you started with`,
+        lead: true,
+        deep: {
+          sections: [{
+            heading: "How this is worked out",
+            blurb: "Only finished trades. Each one is the price it closed at against the price it opened at, times the shares, in the direction you took.",
+            details: [
+              { label: "Finished trades", value: String(results.length) },
+              { label: "Made money", value: String(won.length) },
+              { label: "Lost money", value: String(lost.length) },
+              { label: "Average win", value: money(avgWin) },
+              { label: "Average loss", value: avgLoss === null ? "—" : money(Math.abs(avgLoss)) },
+              { label: "Still open", value: String(open.length), hint: "not counted above" },
+            ],
+          }],
+        },
+      },
+      { label: "Finished", value: String(results.length), hint: "trades closed" },
+      { label: "Still open", value: String(open.length), hint: "not counted yet" },
+    ],
+    rows: observations.length ? observations.map((o, i) => ({ ...o, lead: i === 0 })) : undefined,
+    summary: observations.length === 0 ? "Too few finished trades to say anything useful yet." : undefined,
+    note: "Pretend money at real prices. This is arithmetic on what you did — not a judgement, and not advice.",
+  };
 }

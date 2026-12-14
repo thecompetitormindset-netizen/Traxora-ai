@@ -37,6 +37,7 @@ const INTENTS: Intent[] = [
   { kind: "answer", id: "undervalued", label: "undervalued", blurb: "Companies cheap against their own audited filings", run: () => build.undervalued() },
   { kind: "answer", id: "market",      label: "the market",  blurb: "Where the big indexes stand",                       run: () => build.market() },
   { kind: "answer", id: "news",        label: "news",        blurb: "What is being written, and about what",             run: () => build.news() },
+  { kind: "answer", id: "me",          label: "how am i doing", blurb: "Your own trading, told straight",                 run: () => build.howAmIDoing() },
 
   { kind: "tool", id: "practice", label: "practice trading", blurb: "Trade with fake money",            href: "/paper" },
   { kind: "tool", id: "journal",  label: "journal",          blurb: "What you did, and why",            href: "/journal" },
