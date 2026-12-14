@@ -24,10 +24,13 @@ describe("which models a provider is asked for", () => {
     expect(groq[groq.length - 1]).toBe("llama-3.3-70b-versatile");
 
     // Same shape for Gemini, one retirement later: 2.5 Flash was refused to
-    // new keys on 1 December 2026, so it moved to the end rather than out.
+    // new keys on 1 December 2026. It is kept, because a project old enough
+    // is still served it, but it is no longer tried first. The assertion is
+    // "demoted and kept", not a fixed index — pinning the index made this
+    // test fail the next time the list was reordered for a better reason.
     const gemini = modelsFor("gemini", env({}));
     expect(gemini[0]).not.toBe("gemini-2.5-flash");
-    expect(gemini[gemini.length - 1]).toBe("gemini-2.5-flash");
+    expect(gemini).toContain("gemini-2.5-flash");
   });
 
   it("lets the environment override, and that override wins outright", () => {
@@ -153,5 +156,49 @@ describe("the Gemini model list after the December 2026 retirement", () => {
 
   it("does not walk the list on a rate limit, which would spend the quota faster", () => {
     expect(looksLikeBadModel("429: rate limit exceeded")).toBe(false);
+  });
+});
+
+// A real health report showed Anthropic refused twice for one question —
+// "your credit balance is too low", a 400, retried under a second model name
+// that failed identically. The 400 alone was enough to send the fallback
+// walking the list. A name cannot fix a bill.
+describe("knowing when another model name is worth trying", () => {
+  it("does not retry a billing failure under a different name", () => {
+    expect(looksLikeBadModel(
+      '400: {"type":"error","error":{"type":"invalid_request_error",' +
+      '"message":"Your credit balance is too low to access the Anthropic API."}}',
+    )).toBe(false);
+  });
+
+  it("does not retry a key or permission failure either", () => {
+    expect(looksLikeBadModel("400: API key not valid. Please pass a valid API key.")).toBe(false);
+    expect(looksLikeBadModel("403: forbidden")).toBe(false);
+  });
+
+  it("does not retry a provider that timed out", () => {
+    // A hang says nothing about the name, and the next name would hang too.
+    expect(looksLikeBadModel("The operation was aborted due to timeout")).toBe(false);
+  });
+
+  it("still retries a genuinely retired name", () => {
+    expect(looksLikeBadModel(
+      "404: models/gemini-2.5-flash is no longer available to new users",
+    )).toBe(true);
+  });
+});
+
+// The ordering of the Gemini list is a lesson, not a preference: leading with
+// a name taken from third-party write-ups rather than Google's own pages cost
+// a live deployment twelve seconds of silence on every request.
+describe("where an unverified model name belongs", () => {
+  it("puts the names Google itself vouches for first", () => {
+    expect(MODEL_CANDIDATES.gemini[0]).toBe("gemini-3.6-flash");
+    expect(MODEL_CANDIDATES.gemini[1]).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("keeps the unverified one, but at the back where it costs nothing", () => {
+    expect(MODEL_CANDIDATES.gemini).toContain("gemini-3.8-flash");
+    expect(MODEL_CANDIDATES.gemini.indexOf("gemini-3.8-flash")).toBeGreaterThan(1);
   });
 });

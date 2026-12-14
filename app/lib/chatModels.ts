@@ -33,14 +33,16 @@ export const MODEL_CANDIDATES: Record<ProviderName, string[]> = {
   // existing projects' 2.5 traffic to 3.5 Flash-Lite but refuses new ones
   // outright, so a fresh key failed on a name an older key still works with.
   //
-  // Ordered newest first, which is also least-confirmed first: 3.8 Flash is
-  // attested only by third-party write-ups, 3.6 Flash by Google's own model
-  // page, and 3.5 Flash-Lite by the error Google served this deployment —
-  // the strongest evidence of the three. That ordering is safe precisely
-  // because this is a list: a name that does not exist costs one 404 before
-  // the next is tried. 2.5 Flash stays last for a project old enough to
-  // still be served it.
-  gemini: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
+  // Ordered by how well each name is evidenced, best first, after leading
+  // with the least-confirmed one cost a real deployment twelve seconds of
+  // silence: gemini-3.8-flash was taken from third-party write-ups and did
+  // not answer at all, while the two names Google itself vouches for sat
+  // behind it. 3.6 Flash is on Google's own model page; 3.5 Flash-Lite is
+  // the replacement Google named in the refusal it served this deployment.
+  //
+  // A guess belongs at the back of a fallback list, not the front. In front
+  // it is tried first on every single request.
+  gemini: ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"],
 
   anthropic: ["claude-haiku-5-5", "claude-haiku-4-5-20251001"],
 
@@ -70,6 +72,17 @@ export const OPENAI_COMPAT_ENDPOINT: Record<Exclude<ProviderName, "anthropic">, 
   groq:     "https://api.groq.com/openai/v1/chat/completions",
   deepseek: "https://api.deepseek.com/v1/chat/completions",
 };
+
+/**
+ * How long to wait for one provider before trying the next.
+ *
+ * Ask AI had no timeout at all. A provider that hangs rather than refusing
+ * held the whole question until the route's own 30-second limit killed it —
+ * so a reader got nothing, while a provider that answers in 150ms sat next
+ * in line untried. Failing over is the entire point of having four of them,
+ * and it cannot happen if the first one never finishes.
+ */
+export const PROVIDER_TIMEOUT_MS = 12_000;
 
 /** The environment variable that overrides a provider's model. */
 export const MODEL_ENV: Record<ProviderName, string> = {
@@ -101,7 +114,13 @@ export function modelsFor(provider: ProviderName, env: NodeJS.ProcessEnv = proce
  */
 export function looksLikeBadModel(message: string): boolean {
   const m = message.toLowerCase();
-  if (/\b(429|rate.?limit|quota|insufficient|overloaded|timeout|econn|fetch failed)\b/.test(m)) return false;
+  // Billing, capacity and connection failures say nothing about the name, so
+  // another name will fail the same way. Anthropic answers "your credit
+  // balance is too low" with a 400, and the 400 alone used to be enough to
+  // send this walking the list — two identical refusals for one question,
+  // visible in a real health report.
+  if (/\b(429|rate.?limit|quota|insufficient|overloaded|timeout|econn|fetch failed|abort\w*)\b/.test(m)) return false;
+  if (/(credit|balance|billing|payment|subscription|expired|suspend\w*|permission|unauthorized|forbidden|api.?key)/.test(m)) return false;
   return /\b(404|400)\b/.test(m)
     || /(model|not found|does not exist|decommission|deprecat|unsupported|invalid.*model)/.test(m);
 }
