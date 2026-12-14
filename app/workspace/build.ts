@@ -192,7 +192,7 @@ function breakdown(c: ScreenRow): Deep {
         { label: "Liquidation value", value: money(v.netCurrentAssetValuePerShare ?? null), hint: "Current assets less ALL liabilities" },
         { label: "Net cash", value: money(v.netCashPerShare ?? null), hint: "After paying off every debt" },
         { label: "Price to book", value: v.priceToBook == null ? "—" : `${v.priceToBook.toFixed(2)}×` },
-        { label: "Return on equity", value: pct(v.medianReturnOnEquity ?? null), hint: "Median across filed years" },
+        { label: "Return on equity", value: share(v.medianReturnOnEquity ?? null, 1), hint: "Median across filed years" },
         { label: "Debt to equity", value: v.debtToEquity == null ? "—" : `${v.debtToEquity.toFixed(2)}×` },
         { label: "Profitable years", value: v.profitableYears ? `${v.profitableYears.profitable} of ${v.profitableYears.total}` : "—" },
       ],
@@ -283,7 +283,7 @@ export async function undervalued(): Promise<Answer> {
       detail: [
         why,
         v?.priceToBook != null ? `${v.priceToBook.toFixed(2)}× book` : null,
-        v?.medianReturnOnEquity != null ? `${pct(v.medianReturnOnEquity)} return on equity` : null,
+        v?.medianReturnOnEquity != null ? `${share(v.medianReturnOnEquity, 1)} return on equity` : null,
         warn ? `but: ${warn.toLowerCase()}` : null,
       ].filter(Boolean).join(" · "),
       deep: breakdown(c),
@@ -512,13 +512,158 @@ export async function market(): Promise<Answer> {
  * which is the difference between an assistant and a search box that happens
  * to use a model.
  */
+
+// ── Knowing something before answering ──────────────────────────────────────
+
+/**
+ * Look up what a question is about, before putting it to the model.
+ *
+ * A model answering "is NVDA cheap?" from memory is answering about a
+ * company as it was when the model was trained. This app has just read that
+ * company's filings and holds today's price, so the question is answered
+ * from those instead — and the answer says which figures it was given.
+ *
+ * Only what the question actually mentions is fetched. Attaching everything
+ * the app knows to every question would be slower, dearer, and would bury
+ * the relevant figure among two thousand others.
+ */
+async function groundFor(text: string): Promise<{ facts: string; used: string[] }> {
+  const facts: string[] = [];
+  const used: string[] = [];
+
+  const candidates = tickerCandidates(text);
+
+  for (const sym of candidates) {
+    const r = await ask<{ rows?: ScreenRow[] }>(`/api/value-screen?ticker=${encodeURIComponent(sym)}&limit=1`);
+    if (!r.ok) continue;
+    const c = (r.data.rows ?? [])[0];
+    if (!c || c.failure) continue;
+
+    const v = c.payload?.valuation;
+    const y = c.payload?.years?.[0];
+    const f = c.payload?.filings?.[0];
+    facts.push([
+      `COMPANY ${c.ticker} — ${c.name ?? "name not filed"}`,
+      c.industry ? `  what it does: ${c.industry}` : null,
+      [c.city, c.state, c.country].filter(Boolean).length ? `  where: ${[c.city, c.state, c.country].filter(Boolean).join(", ")}` : null,
+      c.price != null ? `  share price: ${money(c.price)}` : null,
+      y ? `  last filed year ${y.year}${y.end ? ` (to ${y.end})` : ""}: revenue ${money(y.revenue)}, profit ${money(y.netIncome)}, assets ${money(y.assets)}, liabilities ${money(y.liabilities)}, book value ${money(y.equity)}` : null,
+      v?.priceToBook != null ? `  price to book: ${v.priceToBook.toFixed(2)}x` : null,
+      // share(), not pct(): a return on equity is a rate, and "+31%" reads as
+      // having improved by a third.
+      v?.medianReturnOnEquity != null ? `  median return on equity: ${share(v.medianReturnOnEquity, 1)}` : null,
+      v?.netCurrentAssetValuePerShare != null ? `  liquidation value per share: ${money(v.netCurrentAssetValuePerShare)}` : null,
+      c.score != null ? `  this app's score: ${c.score} out of 100` : null,
+      c.payload?.reasons?.length ? `  why it looks cheap: ${c.payload.reasons.map(r2 => r2.label).join("; ")}` : null,
+      c.payload?.warnings?.length ? `  what is wrong with it: ${c.payload.warnings.map(w => w.label).join("; ")}` : null,
+      f ? `  latest filing: ${f.form}${f.reportDate ? ` for the year to ${f.reportDate}` : ""}` : null,
+      c.screened_at ? `  these figures were read on ${new Date(c.screened_at).toDateString()}` : null,
+    ].filter(Boolean).join("\n"));
+    used.push(`${c.ticker}'s filings`);
+  }
+
+  // The market, when the question is about it.
+  if (/\bmarket|indexe?s|s&p|nasdaq|dow\b/i.test(text)) {
+    const r = await ask<Index[] | unknown>("/api/market/indices");
+    if (r.ok && Array.isArray(r.data)) {
+      const rows = (r.data as Index[])
+        .filter(i => i.price != null)
+        .map(i => `  ${i.label ?? i.symbol}: ${money(i.price ?? null)}${i.change == null ? "" : ` (${pct(i.change / 100)} today)`}`);
+      if (rows.length) {
+        facts.push(`THE MARKET RIGHT NOW\n${rows.join("\n")}`);
+        used.push("today's index prices");
+      }
+    }
+  }
+
+  return { facts: facts.join("\n\n"), used };
+}
+
+/**
+ * The tickers a question is actually about.
+ *
+ * Existing in the database is not the same as being asked about. Plenty of
+ * ordinary words are also listed companies — COST is Costco, REAL is Ryman,
+ * OPEN, PLAY, LIFE and TRUE are all somebody — so "what is the real cost of
+ * this" came back earnestly grounded in Ryman Hospitality's accounts and
+ * Costco's margins. A lookup cannot catch that, because every one of those
+ * rows is real.
+ *
+ * Two nets, because neither alone holds. A word has to be *marked* as a
+ * symbol — written in capitals, or with a dollar sign — which is how people
+ * write them, and which rules out lowercase prose outright. And it has to not
+ * be an ordinary word, because this app's owner types in capitals, and
+ * "IS NVDA CHEAP" should still work while "WHAT IS THE REAL COST" should not.
+ *
+ * A ticker that is also a common word (GOLD, OPEN, PLAY) is reachable by
+ * writing $GOLD. Losing the grounding is the safe way to be wrong here: the
+ * answer then says it came from general knowledge, which is true, rather than
+ * quoting the wrong company's accounts with a straight face.
+ */
+export function tickerCandidates(text: string): string[] {
+  const marked = Array.from(text.matchAll(/\$([A-Za-z]{1,5}(?:[.-][A-Za-z]{1,2})?)\b/g))
+    .map(m => m[1].toUpperCase());
+
+  const capitalised = Array.from(text.matchAll(/\b([A-Z]{2,5}(?:[.-][A-Z]{1,2})?)\b/g))
+    .map(m => m[1])
+    .filter(w => !ORDINARY_WORDS.has(w));
+
+  return Array.from(new Set([...marked, ...capitalised])).slice(0, 3);
+}
+
+/**
+ * Short English words, which are the ones that collide with symbols.
+ *
+ * Only words of five letters or fewer can be mistaken for a ticker, so that
+ * is all this holds. It includes the abbreviations people write in capitals
+ * because that is how they are written — SEC, ROE, EPS — for the same reason.
+ */
+const ORDINARY_WORDS = new Set([
+  // function words and the shape of a question
+  "A","I","AN","AS","AT","BE","BY","DO","GO","IF","IN","IS","IT","ME","MY","NO","OF","ON","OR","SO","TO","UP","US","WE",
+  "ALL","AND","ANY","ARE","BUT","CAN","DID","FEW","FOR","GET","GOT","HAD","HAS","HER","HIM","HIS","HOW","ITS","LET","MAY",
+  "NOR","NOT","NOW","OFF","ONE","OUR","OUT","OWN","PER","PUT","SAY","SEE","SHE","THE","TOO","TWO","USE","VIA","WAS","WAY",
+  "WHO","WHY","YES","YET","YOU",
+  "ABLE","ALSO","BEEN","BEST","BOTH","CAME","COME","DOES","DONE","DOWN","EACH","ELSE","EVEN","EVER","FROM","GIVE","GOES",
+  "GONE","HAVE","HERE","INTO","JUST","KNOW","LESS","LIKE","LOOK","MADE","MAKE","MANY","MEAN","MORE","MOST","MUCH","MUST",
+  "NEED","NEXT","ONLY","OVER","SAID","SAME","SEEM","SHOW","SOME","SUCH","SURE","TAKE","TELL","THAN","THAT","THEM","THEN",
+  "THEY","THIS","THUS","VERY","WANT","WELL","WENT","WERE","WHAT","WHEN","WILL","WITH","YOUR",
+  "ABOUT","AFTER","AGAIN","ASKED","BEING","COULD","DOING","EVERY","FIRST","GOING","GREAT","MIGHT","NEVER","OTHER","SHALL",
+  "SHOULD","SINCE","STILL","THEIR","THERE","THESE","THING","THINK","THOSE","UNTIL","USING","WHERE","WHICH","WHILE","WHOSE",
+  "WOULD",
+  // the words a trading question is made of
+  "ASK","BAD","BID","BIG","BUY","CAP","CUT","DAY","DIP","FEE","GAP","LOW","NEW","OLD","PAY","RUN","SELL","TAX","WIN",
+  "BANK","BEAR","BULL","CALL","CASH","CHIP","COST","DATA","DEBT","DROP","EARN","FAIR","FALL","FAST","FEES","FUND","GAIN",
+  "GOLD","GOOD","HELD","HIGH","HOLD","HUGE","LIFE","LONG","LOSE","LOSS","MOVE","NEWS","OPEN","PEAK","PICK","PLAY","PLUS",
+  "POOR","RATE","REAL","RICH","RISE","RISK","SAFE","SELL","SHOW","SLOW","SOLD","TIME","TRUE","WEAK","WEEK","YEAR",
+  "ABOVE","ASSET","BELOW","BONDS","BOUGHT","CHART","CHEAP","CLOSE","CROWD","DAILY","DEALS","EARLY","EQUITY","FUNDS",
+  "GAINS","GROSS","GROWN","LARGE","LATER","LOSES","MONEY","MONTH","PRICE","QUICK","RANGE","RATES","RATIO","SALES","SHARE",
+  "SHORT","SMALL","SOLID","STOCK","TAXES","TODAY","TOTAL","TRADE","VALUE","WORSE","WORTH","YIELD",
+  // the rest of everyday speech, five letters or fewer
+  "AGO","AM","ETC","FAR","LOT","PM","SET","TRY","VS","BACK","CASE","EASY","FACT","FINE","FORM","FULL","HALF","HARD",
+  "KEEP","KIND","LATE","LINE","LIST","MIND","NAME","NEAR","NONE","NOTE","ONTO","PAGE","PART","PLAN","READ","REST","SEEN",
+  "SEND","SIDE","SIZE","SOON","SORT","STEP","STOP","TALK","TERM","TEST","TOLD","TOOK","TURN","TYPE","VIEW","WAIT","WISH",
+  "WORD","WORK","AWAY","HELP","FEEL","FIND","LIVE",
+  "ALONE","ALONG","AMONG","BASIS","BEGIN","BUILT","CLEAR","COUNT","GIVEN","HAPPY","HEARD","LEAST","LEVEL","LIMIT","MAKES",
+  "MAYBE","MEANS","MEANT","OFTEN","ORDER","OUGHT","POINT","QUITE","READY","REALLY","RIGHT","ROUGH","SIMPLE","SORRY",
+  "START","STATE","TAKEN","TAKES","THANK","TIMES","TRIED","UNDER","USUAL","WHOLE","WORKS","WRONG","YEARS",
+  // abbreviations written in capitals that are not symbols
+  "AI","PE","FY","CEO","CFO","CPI","EPS","ETF","EU","GDP","IPO","IRA","NAV","ROE","ROI","SEC","TTM","UK","USA","USD",
+  "YOY","EBIT","ETFS","INC","LLC","NYSE","REIT",
+]);
+
 export async function question(text: string, history: Turn[] = []): Promise<Answer> {
   const messages: Turn[] = [...history, { role: "user", content: text }];
+
+  // Find out what the question is about before answering it.
+  let ground = { facts: "", used: [] as string[] };
+  try { ground = await groundFor(text); } catch { /* an ungrounded answer beats none */ }
+
   try {
     const res = await fetch("/api/ai/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages }),
+      body: JSON.stringify({ messages, facts: ground.facts || undefined }),
     });
     const data = await res.json().catch(() => null) as { ok?: boolean; text?: string; error?: string } | null;
     if (!res.ok || !data?.ok || !data.text) {
@@ -534,7 +679,11 @@ export async function question(text: string, history: Turn[] = []): Promise<Answ
       // The whole thread, not just the latest reply: a second question used
       // to make the first exchange vanish.
       conversation: [...messages, { role: "assistant", content: data.text }],
-      note: "Educational only, and not financial advice.",
+      // Said plainly, because an answer built on real figures and one recalled
+      // from training are worth different amounts and should not look alike.
+      note: ground.used.length
+        ? `Answered using ${ground.used.join(" and ")}, read from this app's own data. Educational only, and not financial advice.`
+        : "Answered from the model's general knowledge — nothing in this app's data matched the question. Educational only, and not financial advice.",
     };
   } catch (e) {
     return {
