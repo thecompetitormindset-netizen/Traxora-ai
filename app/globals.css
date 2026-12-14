@@ -3460,3 +3460,80 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
    little. Faint enough to survive a light background. */
 .an-stat.is-lead .an-stat-value.is-up   { text-shadow: 0 0 34px color-mix(in srgb, var(--buy) 45%, transparent); }
 .an-stat.is-lead .an-stat-value.is-down { text-shadow: 0 0 34px color-mix(in srgb, var(--sell) 45%, transparent); }
+
+/* ── A conversation ──────────────────────────────────────────────────────── */
+
+/* In a conversation the asking line belongs at the foot, under what has been
+   said, the way every chat anyone has used puts it. As the top of the page it
+   read as a search box with a transcript beneath it. */
+.sl-root.is-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.sl-root.is-chat .sl-stage {
+  order: 1;
+  flex: 1 1 auto;
+  min-height: 0;          /* so the thread scrolls instead of growing the page */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 2rem) 0 0.5rem;
+}
+.sl-root.is-chat .sl-ask {
+  order: 2;
+  position: sticky;
+  bottom: 0;
+  top: auto;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.ch {
+  width: min(46rem, 92vw);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.ch-turn { display: flex; flex-direction: column; gap: 0.35rem; }
+.ch-who {
+  font-size: 0.7rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.ch-body {
+  font-size: 1.02rem;
+  line-height: 1.65;
+  color: var(--text-primary);
+  white-space: pre-wrap;    /* the model's own paragraphs, kept */
+}
+/* What you said sits in a block of its own, so the thread reads as two
+   voices rather than one long column of prose. */
+.ch-turn.is-you .ch-body {
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+.ch-failed { color: var(--sell); }
+.ch-note {
+  margin-top: -0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* Waiting, at the end of the thread where you can see it — not a skeleton
+   where the conversation used to be. */
+.ch-thinking { display: flex; align-items: center; gap: 0.4rem; }
+.ch-thinking i {
+  width: 0.4rem; height: 0.4rem; border-radius: 50%;
+  background: var(--text-muted);
+  animation: chBlink 1.3s ease-in-out infinite;
+}
+.ch-thinking i:nth-child(2) { animation-delay: 0.18s; }
+.ch-thinking i:nth-child(3) { animation-delay: 0.36s; }
+.ch-thinking-text { margin-left: 0.4rem; font-size: 0.88rem; color: var(--text-muted); }
+@keyframes chBlink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ch-thinking i { animation: none; opacity: 0.6; } }

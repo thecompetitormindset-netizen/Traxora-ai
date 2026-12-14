@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PaywallGuard from "@/app/components/PaywallGuard";
 import { AnswerView } from "./Answer";
+import { ChatView } from "./Chat";
 import Pulse from "./Pulse";
 import type { Answer } from "./answer";
 import * as build from "./build";
@@ -148,9 +149,17 @@ export default function SpotlightPage() {
     return () => { live = false; clearTimeout(t); };
   }, [query]);
 
-  const show = useCallback(async (make: () => Promise<Answer>) => {
+  /**
+   * Run a builder and show what it returns.
+   *
+   * `keep` is for a conversation: the thread is already on screen and must
+   * stay there while the next reply is fetched. Everything else replaces the
+   * screen, so clearing first is right — a stale answer under a spinner
+   * reads as the answer to the question you just asked.
+   */
+  const show = useCallback(async (make: () => Promise<Answer>, keep = false) => {
     setBusy(true);
-    setAnswer(null);
+    if (!keep) setAnswer(null);
     try { setAnswer(await make()); }
     catch (e) { setAnswer({ title: "That did not work", failure: (e as Error).message }); }
     finally { setBusy(false); }
@@ -161,14 +170,22 @@ export default function SpotlightPage() {
     setQuery("");
     setCursor(0);
     if (c.kind === "ask") {
+      // The history the builder needs is the thread BEFORE this question; it
+      // appends the new one itself. Captured first, because the next line
+      // puts the question on screen straight away.
       const prior = talk;
+      // Your own message appears the moment you send it, and the exchange
+      // above it stays where it was. Waiting for the reply to arrive before
+      // showing either is what made asking a follow-up feel like starting
+      // over.
+      setTalk([...prior, { role: "user", content: c.text }]);
       void show(async () => {
         const a = await build.question(c.text, prior);
-        // Remember the thread the answer itself came back with, so the next
-        // question carries the same conversation the reader can see.
+        // Replace the optimistic thread with the one the answer came back
+        // with, so the next question carries exactly what is on screen.
         if (a.conversation && !a.failure) setTalk(a.conversation.slice(-12));
         return a;
-      });
+      }, true);
       return;
     }
     if (c.kind === "symbol") { void show(() => build.company(c.hit.symbol, c.hit.name)); return; }
@@ -239,7 +256,7 @@ export default function SpotlightPage() {
           not. It is simply the top of the page now: always there, never in
           front of anything, and never taking the answer away while you are
           still reading it. */}
-      <div className={`sl-root ${answer || busy ? "has-answer" : ""}`}>
+      <div className={`sl-root ${answer || busy ? "has-answer" : ""} ${talk.length ? "is-chat" : ""}`}>
         <Pulse />
         <header className="sl-ask">
           {!answer && !busy && <p className="sl-brand">traxora</p>}
@@ -289,7 +306,16 @@ export default function SpotlightPage() {
           ) : null}
         </header>
 
-        {(answer || busy) && (
+        {talk.length > 0 ? (
+          <div className="sl-stage">
+            <ChatView
+              turns={talk}
+              busy={busy}
+              note={answer?.note}
+              failure={answer?.failure}
+            />
+          </div>
+        ) : (answer || busy) && (
           <div className="sl-stage">
             <AnswerView answer={answer} busy={busy} />
           </div>
