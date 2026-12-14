@@ -29,6 +29,16 @@ export async function GET(req: Request) {
   const includeFailures = url.searchParams.get("failures") !== "0";
 
   const db = supabaseAdmin();
+
+  // How many are stored in total, which is NOT the number returned. The
+  // summary of a fill run read `screened` off a limited response and reported
+  // the limit back as the size of the screen — a number that could never go
+  // above 200 however many companies were read.
+  const [{ count: storedTotal }, { count: failedTotal }] = await Promise.all([
+    db.from("value_screen").select("ticker", { count: "exact", head: true }).is("failure", null),
+    db.from("value_screen").select("ticker", { count: "exact", head: true }).not("failure", "is", null),
+  ]);
+
   const { data, error } = await db
     .from("value_screen")
     .select("ticker, name, cik, industry, city, state, country, price, shares, score, failure, screened_at, payload")
@@ -60,14 +70,17 @@ export async function GET(req: Request) {
 
   return Response.json({
     rows: includeFailures ? rows : screened,
-    screened: screened.length,
-    failed: failed.length,
+    // Totals across the whole table; the counts below describe this response.
+    screened: storedTotal ?? screened.length,
+    failed: failedTotal ?? failed.length,
+    returned: rows.length,
+    limit,
     oldest,
     // Said plainly so the page can be honest about its own coverage rather
     // than implying it looked at the whole market.
-    coverage: screened.length === 0
+    coverage: (storedTotal ?? 0) === 0
       ? "No filings have been read yet."
-      : `${screened.length} companies have been read from their SEC filings.`,
+      : `${storedTotal} companies have been read from their SEC filings; this response carries the top ${rows.length}.`,
     min_interesting: MIN_INTERESTING,
   });
 }

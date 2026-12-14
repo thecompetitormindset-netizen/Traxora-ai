@@ -75,15 +75,39 @@ export async function GET(req: Request) {
   // What is already stored, and how fresh. A company screened an hour ago is
   // not worth re-reading; one that failed is, because the failure may have
   // been transient.
-  const { data: existing, error: readError } = await db
-    .from("value_screen")
-    .select("ticker, screened_at, failure");
+  // Read what is already stored, a page at a time.
+  //
+  // PostgREST caps a response at about a thousand rows whatever is asked for.
+  // Unpaged, this returned the first thousand and no more — so once the table
+  // passed that, every company beyond it looked unscreened, was read again,
+  // and was stored again, for ever. A four-hundred-call run reported reading
+  // 3,819 companies while the number still to read never moved off 2,221.
+  //
+  // It is the same cap that truncated the bars backfill. A short page is not
+  // the end; only an empty one is.
+  type Seen = { ticker: string; screened_at: string | null; failure: string | null };
+  const existing: Seen[] = [];
+  const PAGE = 1000;
+  for (let offset = 0; ; offset += PAGE) {
+    const { data, error: readError } = await db
+      .from("value_screen")
+      .select("ticker, screened_at, failure")
+      .order("ticker", { ascending: true })
+      .range(offset, offset + PAGE - 1);
 
-  if (readError) {
-    return Response.json(
-      { error: "could not read value_screen", detail: readError.message },
-      { status: 503 },
-    );
+    if (readError) {
+      return Response.json(
+        { error: "could not read value_screen", detail: readError.message },
+        { status: 503 },
+      );
+    }
+    const rows = (data ?? []) as Seen[];
+    existing.push(...rows);
+    if (rows.length === 0) break;
+    // A safety stop: the universe is capped, so the table cannot legitimately
+    // be larger than this and a loop that never ends would be worse than a
+    // truncated read.
+    if (existing.length > 50_000) break;
   }
 
   const freshCutoff = Date.now() - STALE_AFTER_DAYS * 86_400_000;
@@ -180,7 +204,7 @@ export async function GET(req: Request) {
       const scored = assess(company);
       const filings = filingsFrom(sub, ["10-K", "20-F", "40-F"]).slice(0, 12);
 
-      await store(db, {
+      const wrote = await store(db, {
         ticker,
         cik: company.cik,
         name: company.name,
@@ -205,11 +229,11 @@ export async function GET(req: Request) {
         failure: null,
       });
 
-      outcomes.push({
-        ticker,
-        ok: true,
-        detail: `${company.years.length} filed years, score ${scored.score}`,
-      });
+      outcomes.push(
+        wrote
+          ? { ticker, ok: false, detail: `read it, but could not store it: ${wrote}` }
+          : { ticker, ok: true, detail: `${company.years.length} filed years, score ${scored.score}` },
+      );
     } catch (e) {
       const detail = e instanceof EdgarError ? e.message : (e as Error).message;
       await store(db, { ticker, failure: detail });
@@ -252,9 +276,13 @@ type Row = {
  * because it could not be read looks identical to one that was read and found
  * uninteresting — and only one of those is our problem to fix.
  */
-async function store(db: ReturnType<typeof supabaseAdmin>, row: Row): Promise<void> {
-  await db.from("value_screen").upsert(
+async function store(db: ReturnType<typeof supabaseAdmin>, row: Row): Promise<string | null> {
+  const { error } = await db.from("value_screen").upsert(
     { ...row, screened_at: new Date().toISOString() },
     { onConflict: "ticker" },
   );
+  // A write that fails silently looks exactly like a read that never
+  // progresses: the same companies come back next call, for ever. Returning
+  // the reason means the caller can say so instead of looping.
+  return error ? error.message : null;
 }
