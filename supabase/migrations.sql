@@ -171,19 +171,13 @@ create table if not exists options_analyses (
   primary key (run_date, symbol)
 );
 
--- ── Row-level security (optional but recommended) ─────────────────────────────
--- These tables are accessed exclusively via supabaseAdmin (service-role key),
--- so RLS isn't strictly required. Enable it if you want belt-and-suspenders.
---
--- alter table watchlists              enable row level security;
--- alter table paper_trades            enable row level security;
--- alter table journal_entries         enable row level security;
--- alter table real_positions          enable row level security;
--- alter table sports_watchlist        enable row level security;
--- alter table sports_predictions_log  enable row level security;
--- alter table options_engine_runs     enable row level security;
--- alter table options_iv_history      enable row level security;
--- alter table options_analyses        enable row level security;
+-- ── Row-level security ───────────────────────────────────────────────────────
+-- Required, not optional. These tables sit in the public schema, so with RLS
+-- off anyone with the project URL and the anon key can read and change them.
+-- The app only uses the service-role key (supabaseAdmin), which bypasses RLS,
+-- so enabling it with no policies keeps the app working and the data private.
+-- supabase/enable-rls.sql does this for every table the app uses, including
+-- the ones created below; run it after this file.
 
 -- ── Daily picks ───────────────────────────────────────────────────────────────
 -- A handful of names per trading day, chosen for certainty rather than noise,
