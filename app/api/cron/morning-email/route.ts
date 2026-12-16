@@ -3,6 +3,8 @@ import { SITE_HOST, siteUrl } from "@/app/lib/site";
 import { smartMoneyScore } from "@/app/lib/smartMoney";
 import { postToDiscord, buildBriefingEmbed } from "@/app/lib/discord";
 import { fullQuote } from "@/app/lib/marketQuote";
+import { historyFromBars, MIN_VOLUME_SESSIONS, type BriefHistory as StoredHistory } from "@/app/lib/briefHistory";
+import type { DailyBar } from "@/app/lib/polygonBars";
 
 export const runtime  = "nodejs";
 export const maxDuration = 60;
@@ -89,10 +91,23 @@ const WATCHLIST = [
 // watching, that is the worst place in the app for it.
 //
 // Nulls now pass through, and the price and change come from Finnhub.
-async function fetchQuote(symbol: string) {
+//
+// The 52-week range and the volume average fall back to the stored daily bars
+// when Yahoo does not supply them, which is nearly always: see briefHistory.ts
+// for why, without them, no name can score a BUY or SELL.
+async function fetchQuote(symbol: string, stored?: DailyBar[]) {
   try {
     const q = await fullQuote(symbol, { range: "2d", yahooBudgetMs: 40_000 });
     if (!q) return null;
+    const hist: StoredHistory | null = stored && stored.length > 0 ? historyFromBars(stored, q.price) : null;
+    // Volume and its average come from one source together, never mixed.
+    const yahooVol = q.avgVolume != null && q.volume != null;
+    const histVol  = hist?.avgVolume != null && hist.volume != null;
+    const vol    = yahooVol ? q.volume    : histVol ? hist!.volume    : q.volume;
+    const avgVol = yahooVol ? q.avgVolume : histVol ? hist!.avgVolume : null;
+    const yahoo52 = q.high52w != null && q.low52w != null;
+    const high52 = yahoo52 ? q.high52w : hist?.high52w ?? null;
+    const low52  = yahoo52 ? q.low52w  : hist?.low52w  ?? null;
     return {
       symbol,
       price:  q.price,
@@ -101,14 +116,14 @@ async function fetchQuote(symbol: string) {
       chg:    q.changePercent,
       high:   q.high,
       low:    q.low,
-      vol:    q.volume,
-      avgVol: q.avgVolume,
-      high52: q.high52w,
-      low52:  q.low52w,
+      vol,
+      avgVol,
+      high52,
+      low52,
       name:   q.name ?? symbol,
       /** False when the volume history was unavailable, so volume-derived
        *  signals in this row are absent rather than neutral. */
-      enriched: q.enriched,
+      enriched: vol != null && avgVol != null && avgVol > 0,
     };
   } catch { return null; }
 }
@@ -800,8 +815,18 @@ export async function GET(req: Request) {
     return Response.json({ error: "No subscribers — add CRON_EMAIL to Vercel env vars or subscribe in Settings" }, { status: 400 });
   }
 
+  // Stored daily bars for the watchlist, read once. A failure here leaves the
+  // brief exactly as it was, scoring from whatever the live quote carries.
+  let storedBars = new Map<string, DailyBar[]>();
+  try {
+    const { barsForMany } = await import("@/app/lib/barsStore");
+    storedBars = await barsForMany(WATCHLIST, MIN_VOLUME_SESSIONS);
+  } catch (e) {
+    console.warn("[morning-email] stored bars unavailable:", e instanceof Error ? e.message : e);
+  }
+
   const [quotes, prevHistory, userWatchlists, optionsPlays] = await Promise.all([
-    Promise.all(WATCHLIST.map(fetchQuote)).then(r => r.filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]),
+    Promise.all(WATCHLIST.map(s => fetchQuote(s, storedBars.get(s)))).then(r => r.filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]),
     loadHistory(),
     getUserWatchlists(),
     fetchOptionsPlays(),
@@ -813,7 +838,7 @@ export async function GET(req: Request) {
     [...userWatchlists.values()].flat().filter((s) => !globalSet.has(s))
   )].slice(0, 30);
   const extraQuotes = extraSyms.length > 0
-    ? (await Promise.all(extraSyms.map(fetchQuote))).filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]
+    ? (await Promise.all(extraSyms.map(s => fetchQuote(s)))).filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]
     : [];
 
   const allQuotes  = [...quotes, ...extraQuotes];
