@@ -3864,6 +3864,7 @@ html[data-theme] body:not(:has(.lp-root)) :is(td, th) :is(.font-mono, [data-pric
   font-weight: 400;
   letter-spacing: 0;
   text-indent: 0;
+  text-transform: none;
 }
 
 .sl-names {
@@ -4090,7 +4091,10 @@ a.an-row-link:hover .an-row-title { color: var(--tx-brand); }
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+/* On a phone the tools run past the edge; a fade says there are more. */
+@media (max-width: 900px) {
+  .tx-top-nav { mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); }
 }
 .tx-top-nav::-webkit-scrollbar { display: none; }
 .tx-top-link {
