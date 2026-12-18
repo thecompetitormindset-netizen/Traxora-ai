@@ -3796,6 +3796,7 @@ html[data-theme] :is(.lp2-head, .an-title),
    so a number reads the same in a box as in a sentence. */
 html[data-theme] body:not(:has(.lp-root)) main h1 {
   font-family: var(--font-display), Georgia, "Times New Roman", serif !important;
+  font-size: clamp(2.1rem, 4.2vw, 2.75rem) !important;
   font-weight: 400 !important;
   letter-spacing: -0.01em !important;
   line-height: 1.1;
