@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect } from "react";
+import Pulse from "./workspace/Pulse";
 
 // The front door: one screen, no scrolling.
 //
@@ -25,12 +26,15 @@ export default function Landing() {
 
   return (
     <main className="lp2">
+      {/* The same market-coloured wash the app has, so the front door and the
+          room behind it feel like one place. */}
+      <Pulse />
       <div className="lp2-mid">
         <p className="lp2-brand">traxora</p>
 
         <h1 className="lp2-head">
           Ask anything about the market.<br />
-          Get an answer, not a dashboard.
+          <em>Get an answer, not a dashboard.</em>
         </h1>
 
         <p className="lp2-sub">

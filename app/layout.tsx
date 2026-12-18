@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import "./monochrome.css";
 import "./monochrome.generated.css";
@@ -21,6 +21,18 @@ const geist = Geist({
 const geistMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono-custom",
+  display: "swap",
+});
+
+// A display face for the few lines that are meant to be read as a voice — the
+// front door's promise, an answer's title, the asking line — so the app has a
+// look of its own instead of the default every Next.js site ships with.
+// Geist stays for everything else, figures included.
+const display = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-display",
   display: "swap",
 });
 
@@ -94,7 +106,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${geist.variable} ${geistMono.variable} ${display.variable}`} suppressHydrationWarning>
       <body>
         {/* Theme script runs before paint to prevent flash */}
         <script

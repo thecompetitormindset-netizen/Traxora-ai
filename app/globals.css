@@ -3537,3 +3537,588 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
 .ch-thinking-text { margin-left: 0.4rem; font-size: 0.88rem; color: var(--text-muted); }
 @keyframes chBlink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ch-thinking i { animation: none; opacity: 0.6; } }
+
+
+/* ── Feel ────────────────────────────────────────────────────────────────────
+   How the app moves and what it sounds like, in one place.
+
+   Before this, every change was a cut: the asking line jumped from the middle
+   of the screen to the top in a single frame, answers appeared all at once,
+   and the only typeface was the one every Next.js site ships with. Nothing
+   here changes what is on a screen or where it ends up; it changes how it
+   gets there. Everything uses the theme's own colours, so all four themes
+   keep working, and all of it switches off for readers who ask their system
+   for less motion. */
+
+/* A voice, not a font stack. Only for the lines meant to be read as
+   something said — the front door's promise, an answer's title and the asking
+   line. Figures and body text stay in Geist. The selectors are specific
+   enough to win over monochrome.css, which sets every heading to Geist 500. */
+html[data-theme] :is(.lp2-head, .an-title),
+.sl-field {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.012em !important;
+}
+.lp2-head { font-size: clamp(2.35rem, 7vw, 4.6rem); line-height: 1.02; max-width: 24ch; }
+.lp2-head em { font-style: italic; color: var(--text-secondary); }
+.an-title { font-size: clamp(1.95rem, 4.8vw, 3.15rem); line-height: 1.05; }
+.sl-root:not(.has-answer) .sl-field { font-size: clamp(2.2rem, 8.5vw, 5.4rem); }
+.sl-root.has-answer .sl-field { font-size: clamp(1.3rem, 3.8vw, 1.75rem); }
+.sl-field::placeholder { font-style: italic; font-weight: 400; }
+/* The line is the text itself, so a box drawn round it on focus read as a
+   form field from 2005. The caret already shows where typing goes. */
+.sl-field:focus-visible { outline: none !important; }
+
+/* The front door sits over the same market-coloured wash as the app. */
+.lp2 { position: relative; isolation: isolate; }
+.lp2-mid, .lp2-foot { position: relative; z-index: 1; }
+
+/* Arrival. Each part rises a few pixels into place, one after another,
+   instead of the whole screen appearing in one frame. */
+@keyframes txRise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes txFade { from { opacity: 0; } to { opacity: 1; } }
+
+.lp2-mid > * { animation: txRise 620ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.lp2-mid > :nth-child(2) { animation-delay: 70ms; }
+.lp2-mid > :nth-child(3) { animation-delay: 150ms; }
+.lp2-mid > :nth-child(4) { animation-delay: 230ms; }
+.lp2-mid > :nth-child(5) { animation-delay: 300ms; }
+.lp2-foot { animation: txFade 900ms ease 420ms both; }
+
+.sl-root:not(.has-answer) .sl-brand,
+.sl-root:not(.has-answer) .sl-field { animation: txRise 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-root:not(.has-answer) .sl-field { animation-delay: 60ms; }
+.sl-names .sl-name { animation: txRise 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-names .sl-name:nth-child(1) { animation-delay: 148ms; }
+.sl-names .sl-name:nth-child(2) { animation-delay: 176ms; }
+.sl-names .sl-name:nth-child(3) { animation-delay: 204ms; }
+.sl-names .sl-name:nth-child(4) { animation-delay: 232ms; }
+.sl-names .sl-name:nth-child(5) { animation-delay: 260ms; }
+.sl-names .sl-name:nth-child(6) { animation-delay: 288ms; }
+.sl-names .sl-name:nth-child(7) { animation-delay: 316ms; }
+.sl-names .sl-name:nth-child(8) { animation-delay: 344ms; }
+.sl-names .sl-name:nth-child(9) { animation-delay: 372ms; }
+.sl-names .sl-name:nth-child(10) { animation-delay: 400ms; }
+.sl-names .sl-name:nth-child(11) { animation-delay: 428ms; }
+.sl-names .sl-name:nth-child(12) { animation-delay: 456ms; }
+.sl-names .sl-name:nth-child(13) { animation-delay: 484ms; }
+.sl-names .sl-name:nth-child(14) { animation-delay: 512ms; }
+.sl-names .sl-name:nth-child(15) { animation-delay: 540ms; }
+
+/* An answer builds in reading order: title, sentence, figures, list. */
+.an-wrap:not([aria-busy]) > * { animation: txRise 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.an-wrap:not([aria-busy]) > :nth-child(1) { animation-delay: 0ms; }
+.an-wrap:not([aria-busy]) > :nth-child(2) { animation-delay: 55ms; }
+.an-wrap:not([aria-busy]) > :nth-child(3) { animation-delay: 110ms; }
+.an-wrap:not([aria-busy]) > :nth-child(4) { animation-delay: 165ms; }
+.an-wrap:not([aria-busy]) > :nth-child(5) { animation-delay: 220ms; }
+.an-wrap:not([aria-busy]) > :nth-child(6) { animation-delay: 275ms; }
+.an-wrap:not([aria-busy]) > :nth-child(7) { animation-delay: 330ms; }
+.an-wrap:not([aria-busy]) > :nth-child(8) { animation-delay: 385ms; }
+.an-rows > .an-row { animation: txRise 460ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.an-rows > .an-row:nth-child(1) { animation-delay: 180ms; }
+.an-rows > .an-row:nth-child(2) { animation-delay: 215ms; }
+.an-rows > .an-row:nth-child(3) { animation-delay: 250ms; }
+.an-rows > .an-row:nth-child(4) { animation-delay: 285ms; }
+.an-rows > .an-row:nth-child(5) { animation-delay: 320ms; }
+.an-rows > .an-row:nth-child(6) { animation-delay: 355ms; }
+.an-rows > .an-row:nth-child(7) { animation-delay: 390ms; }
+.an-rows > .an-row:nth-child(8) { animation-delay: 425ms; }
+.an-rows > .an-row:nth-child(9) { animation-delay: 460ms; }
+.an-rows > .an-row:nth-child(10) { animation-delay: 495ms; }
+.an-wrap[aria-busy] { animation: txFade 240ms ease both; }
+
+/* Results while typing, and each new turn of a conversation, settle in. */
+.sl-hit { animation: txFade 160ms ease both; }
+.ch-turn { animation: txRise 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* The line moves rather than jumps.
+   The workspace changes shape inside a view transition (see morph() in
+   app/workspace/page.tsx); naming the line lets the browser glide it from the
+   middle of the screen to its new place while the rest cross-fades. */
+.sl-field { view-transition-name: sl-field; }
+::view-transition-group(sl-field) { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 260ms; }
+/* Pages that load in full (a fresh tab, a refresh) cross-fade too, in the
+   browsers that support it. */
+@view-transition { navigation: auto; }
+
+/* Hover that says "this is pressable" in a theme where the accent is nearly
+   black: a line drawn under the name, and figures that lift a little. */
+.sl-name { position: relative; }
+.sl-name::after {
+  content: "";
+  position: absolute;
+  left: 0.1rem; right: 0.1rem; bottom: 0.1rem;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sl-name:hover::after, .sl-name:focus-visible::after { transform: scaleX(1); }
+
+.an-stat:not(.is-lead) { transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease; }
+.an-stat:not(.is-lead):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -22px color-mix(in srgb, var(--text-primary) 55%, transparent);
+}
+.an-row-title { transition: color 140ms ease; }
+
+.lp2-go { transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease; }
+.lp2-go:active { transform: translateY(0) scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp2-mid > *, .lp2-foot,
+  .sl-root:not(.has-answer) .sl-brand, .sl-root:not(.has-answer) .sl-field,
+  .sl-names .sl-name, .an-wrap > *, .an-wrap[aria-busy], .an-rows > .an-row,
+  .sl-hit, .ch-turn { animation: none !important; }
+  .sl-field { view-transition-name: none; }
+  .sl-name::after { transition: none; }
+  .an-stat:not(.is-lead), .an-stat:not(.is-lead):hover { transition: none; transform: none; }
+  .lp2-go:active { transform: none; }
+}
+
+/* ── Type inside the app ─────────────────────────────────────────────────────
+   Three voices, each with one job:
+   - the display serif (Instrument Serif) for what you came to read: the
+     answer's title, the one figure it is about, section heads and page titles;
+   - Geist for everything you read through: sentences, names, buttons;
+   - Geist's tabular figures for numbers that sit in a column, so digits line
+     up and a 1 is as wide as an 8.
+   Small labels used to be tiny capitals spaced out, which is hard to read at
+   12px; they are now ordinary words at a size you can read, a little heavier
+   and a little quieter than the text they label. */
+
+/* The figure the answer is about, in the same serif as its title. */
+.an-stat.is-lead .an-stat-value {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(3.4rem, 12vw, 6.4rem);
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+  font-variant-numeric: lining-nums;
+}
+.an-stat.is-lead .an-stat-label { font-size: 0.9rem; }
+.an-stat.is-lead .an-stat-hint {
+  max-width: 46ch;
+  font-size: 1rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* The quieter figures: medium weight, tight, columns that line up. */
+.an-stat-value,
+.an-row-right,
+.an-deep-item dd {
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.an-stat:not(.is-lead) .an-stat-value { font-size: 1.5rem; line-height: 1.15; }
+.an-row-right { font-size: 1.1rem; }
+.an-row.is-lead .an-row-right { font-size: 2.1rem; font-weight: 450; }
+.an-deep-item dd { font-size: 1.15rem; }
+
+/* Labels: plain words, readable size, no shouting. */
+.an-stat-label,
+.an-deep-item dt,
+.an-deep-table th {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--text-muted);
+}
+.an-said-who,
+.ch-who {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.an-stat-more { font-size: 0.78rem; letter-spacing: 0; }
+.an-deep-hint { font-size: 0.78rem; line-height: 1.5; }
+
+/* Section heads inside a breakdown read as headings, not as stamps. */
+.an-deep-head {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-size: 1.6rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--text-primary);
+}
+
+/* Room between the link that opened a breakdown and its first heading. */
+.an-stat .an-deep { padding-top: 1.4rem; }
+
+/* Reading text: a comfortable line length, no lone last words. */
+.an-title, .an-deep-head { text-wrap: balance; }
+.an-summary {
+  max-width: 62ch;
+  font-size: clamp(1.02rem, 1.9vw, 1.16rem);
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+.an-row-sub, .an-row-detail, .an-deep-blurb, .an-deep-points li, .an-said-text, .ch-body, .an-note {
+  text-wrap: pretty;
+}
+.an-deep-blurb, .an-deep-points li { max-width: 68ch; font-size: 0.92rem; }
+.ch-body { font-size: 1.04rem; line-height: 1.68; }
+
+/* Lists of names: the name leads, the line under it supports. */
+.an-row-title { font-weight: 500; letter-spacing: -0.008em; }
+.an-row.is-lead .an-row-title {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-size: 1.75rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.sl-hit-name { font-weight: 500; letter-spacing: -0.01em; }
+
+/* Tables: right-aligned figures that line up, a calmer first column. */
+.an-deep-table { font-size: 0.9rem; }
+.an-deep-table td { font-variant-numeric: tabular-nums lining-nums; }
+.an-deep-table td:first-child { font-weight: 500; }
+.an-deep-table tbody tr { transition: background 120ms ease; }
+.an-deep-table tbody tr:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+
+/* The other tools' pages: their titles in the display serif, and figures in
+   tables lined up. Elsewhere the app keeps its ordinary digits on purpose,
+   so a number reads the same in a box as in a sentence. */
+html[data-theme] body:not(:has(.lp-root)) main h1 {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif !important;
+  font-size: clamp(2.1rem, 4.2vw, 2.75rem) !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+html[data-theme] body:not(:has(.lp-root)) :is(td, th),
+html[data-theme] body:not(:has(.lp-root)) :is(td, th) :is(.font-mono, [data-price], .tabular-nums, .fn-num) {
+  font-variant-numeric: tabular-nums !important;
+  font-feature-settings: "tnum" 1 !important;
+}
+
+/* ── Interface ───────────────────────────────────────────────────────────────
+   One colour of its own, cards you can hit with a thumb, and a way home from
+   every screen.
+   - Brand colour: a single blue, used only to say "this is Traxora" or "you
+     are here" (the mark, the tool you are on, a card under the pointer, the
+     caret). Green and red still mean up and down and nothing else, so the
+     brand colour is deliberately neither.
+   - Cards: the things you can ask and open are cards in two groups, two to a
+     row on a phone, rather than one line of small grey words.
+   - Ways out: tool pages carry a bar back to the asking line and across to the
+     other tools; an answer carries a Home button beside the line. */
+
+:root {
+  --tx-brand: #A9B4FF;
+  --tx-brand-ink: #0B0F2E;
+  --tx-brand-soft: color-mix(in srgb, #A9B4FF 14%, transparent);
+  --tx-radius-card: 18px;
+  --tx-card-shadow: 0 1px 0 rgb(255 255 255 / 0.04), 0 18px 40px -28px rgb(0 0 0 / 0.9);
+}
+:is(html[data-theme="light"], html[data-theme="clean"], html[data-theme="ember"]) {
+  --tx-brand: #3446C4;
+  --tx-brand-ink: #FFFFFF;
+  --tx-brand-soft: color-mix(in srgb, #3446C4 9%, transparent);
+  --tx-card-shadow: 0 1px 0 rgb(0 0 0 / 0.02), 0 14px 30px -24px rgb(20 24 60 / 0.35);
+}
+
+.sl-field { caret-color: var(--tx-brand); }
+
+/* The opening screen: the word, the line, then the cards. */
+.sl-root:not(.has-answer) .sl-ask {
+  justify-content: flex-start;
+  padding-top: clamp(4.5rem, 16vh, 9rem);
+  padding-bottom: 4rem;
+}
+.sl-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  letter-spacing: 0.32em;
+  text-indent: 0;
+  color: var(--text-secondary);
+}
+.sl-brand::before {
+  content: "T";
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 9px;
+  background: var(--tx-brand);
+  color: var(--tx-brand-ink);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.15rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-indent: 0;
+  text-transform: none;
+}
+
+.sl-names {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  width: min(60rem, 100%);
+  max-width: none;
+  margin-top: clamp(2rem, 6vw, 3rem);
+  text-align: left;
+}
+.sl-group-head {
+  margin: 0 0 0.7rem 0.15rem;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.sl-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+@media (min-width: 720px) { .sl-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; } }
+@media (min-width: 1040px) { .sl-group:last-child .sl-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+.sl-name.sl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  min-height: 6.25rem;
+  padding: 0.95rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--tx-radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--tx-card-shadow);
+  text-align: left;
+  color: var(--text-primary);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background 180ms ease, box-shadow 200ms ease;
+}
+.sl-name.sl-card::after { display: none; }
+.sl-card-name {
+  display: block;
+  padding-right: 1.2rem;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.sl-card-name::first-letter { text-transform: uppercase; }
+.sl-card-blurb {
+  display: block;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.sl-card-go {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.95rem;
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  transition: transform 200ms ease, color 180ms ease;
+}
+.sl-name.sl-card:hover,
+.sl-name.sl-card:focus-visible {
+  border-color: color-mix(in srgb, var(--tx-brand) 55%, var(--border));
+  background: linear-gradient(var(--tx-brand-soft), var(--tx-brand-soft)), var(--bg-surface);
+  transform: translateY(-2px);
+}
+.sl-name.sl-card:hover .sl-card-go,
+.sl-name.sl-card:focus-visible .sl-card-go { color: var(--tx-brand); transform: translateX(3px); }
+.sl-name.sl-card:active { transform: scale(0.98); }
+/* The first group is what the app is for, so its cards stand a little taller. */
+.sl-group:first-child .sl-card { min-height: 7rem; }
+.sl-group:first-child .sl-card-name {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-size: 1.4rem;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  line-height: 1.1;
+}
+
+/* The cards rise in turn, like the names did. */
+.sl-names .sl-card { animation: txRise 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-group:first-child .sl-card:nth-child(1) { animation-delay: 140ms; }
+.sl-group:first-child .sl-card:nth-child(2) { animation-delay: 170ms; }
+.sl-group:first-child .sl-card:nth-child(3) { animation-delay: 200ms; }
+.sl-group:first-child .sl-card:nth-child(4) { animation-delay: 230ms; }
+.sl-group:first-child .sl-card:nth-child(5) { animation-delay: 260ms; }
+.sl-group:last-child .sl-card { animation-delay: 300ms; }
+
+/* With an answer: the line and a Home button, side by side. */
+.sl-bar { display: block; }
+.sl-root.has-answer .sl-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(54rem, 100%);
+  margin: 0 auto;
+}
+.sl-root.has-answer .sl-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-size: max(16px, 1.05rem);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.sl-root.has-answer .sl-field:focus { border-color: color-mix(in srgb, var(--tx-brand) 60%, var(--border)); box-shadow: 0 0 0 3px var(--tx-brand-soft); }
+.sl-root.has-answer .sl-results { width: min(54rem, 100%); margin: 0.5rem auto 0.25rem; }
+.sl-root.has-answer .sl-ask { padding: 0.7rem clamp(0.75rem, 3vw, 1.5rem); }
+.sl-home {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.6rem;
+  padding: 0 0.95rem 0 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.sl-home:hover { border-color: color-mix(in srgb, var(--tx-brand) 55%, var(--border)); color: var(--tx-brand); }
+.sl-home:active { transform: scale(0.97); }
+@media (max-width: 480px) { .sl-home-word { display: none; } .sl-home { width: 2.6rem; justify-content: center; padding: 0; } }
+
+/* Answers: a little more air, and figures as proper cards. */
+.sl-root.has-answer .an-wrap { padding-top: clamp(1.75rem, 5vw, 3rem); }
+.an-title { margin-bottom: 0.9rem; }
+.an-summary { margin-bottom: 2.25rem; }
+.an-stats { gap: 0.65rem; margin-bottom: 2.5rem; }
+@media (max-width: 560px) { .an-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.an-stat:not(.is-lead) {
+  padding: 0.95rem 1rem;
+  border-radius: 16px;
+  box-shadow: var(--tx-card-shadow);
+}
+.an-stat.is-open-able:not(.is-lead):hover { border-color: color-mix(in srgb, var(--tx-brand) 50%, var(--border)); }
+.an-stat-btn:hover .an-stat-more,
+.an-stat-btn[aria-expanded="true"] .an-stat-more { color: var(--tx-brand); border-bottom-color: var(--tx-brand); }
+
+/* A list of names sits in one card, with the lead one standing out above it. */
+.an-rows {
+  border: 1px solid var(--border);
+  border-radius: var(--tx-radius-card);
+  background: var(--bg-surface);
+  box-shadow: var(--tx-card-shadow);
+  overflow: hidden;
+}
+.an-rows .an-row-link { padding-left: 1.1rem; padding-right: 1.1rem; }
+.an-row.is-lead {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: linear-gradient(var(--tx-brand-soft), var(--tx-brand-soft)), var(--bg-surface);
+}
+.an-row.is-lead > .an-row-link { padding: 1.35rem 1.2rem; }
+a.an-row-link:hover { background: var(--tx-brand-soft); }
+a.an-row-link:hover .an-row-title { color: var(--tx-brand); }
+
+/* ── The bar on every tool page ───────────────────────────────────────────── */
+
+.tx-top {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: var(--tx-card-shadow);
+}
+/* Most pages put the bar inside their padded content; some put it above it,
+   against the edge of the screen. Those get the padding the others have. */
+.tx-top:not(main .tx-top) { margin: 0.75rem clamp(0.75rem, 2vw, 1.25rem) 0.5rem; }
+.tx-top-home {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.7rem 0.25rem 0.3rem;
+  border-radius: 999px;
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: background 160ms ease;
+}
+.tx-top-home:hover { background: var(--tx-brand-soft); }
+.tx-top-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 999px;
+  background: var(--tx-brand);
+  color: var(--tx-brand-ink);
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.tx-top-word { font-size: 0.92rem; font-weight: 600; }
+.tx-top-nav {
+  display: flex;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+/* On a phone the tools run past the edge; a fade says there are more. */
+@media (max-width: 900px) {
+  .tx-top-nav { mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent); }
+}
+.tx-top-nav::-webkit-scrollbar { display: none; }
+.tx-top-link {
+  flex: 0 0 auto;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+.tx-top-link:hover { background: var(--bg-hover); color: var(--text-primary); }
+.tx-top-link.is-here { background: var(--tx-brand); color: var(--tx-brand-ink); }
+@media (max-width: 560px) { .tx-top-word { display: none; } .tx-top-home { padding-right: 0.3rem; } }
+
+/* Cards on the tool pages pick up the same corners and shadow. */
+html[data-theme] body:not(:has(.lp-root)) main :is(.rounded-xl, .rounded-2xl).border {
+  border-radius: var(--tx-radius-card);
+  box-shadow: var(--tx-card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-names .sl-card { animation: none !important; }
+  .sl-name.sl-card, .sl-name.sl-card:hover, .sl-name.sl-card:active, .sl-card-go, .sl-home:active { transition: none; transform: none; }
+}
