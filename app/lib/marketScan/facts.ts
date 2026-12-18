@@ -31,13 +31,15 @@ const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 
 function priceLine(r: MarketScanRow, now: Date): string {
   if (r.price === null) return "no price";
-  const change = r.change_pct !== null ? ` (${pct(r.change_pct)} today)` : "";
+  const change = r.change_pct !== null ? ` (${pct(r.change_pct)} ${r.freshness === "PRIOR_CLOSE" ? "that session" : "today"})` : "";
   let where: string;
   if (r.freshness === "FRESH" && r.price_time) {
     const mins = Math.max(0, Math.round((now.getTime() - Date.parse(r.price_time)) / 60_000));
     where = `last IEX trade at ${etTime(r.price_time)}, ${mins} min before this answer`;
   } else if (r.freshness === "STALE" && r.price_time) {
     where = `last IEX trade at ${etTime(r.price_time)} — too old to rely on`;
+  } else if (r.freshness === "PRIOR_CLOSE") {
+    where = "the last session's closing price (Nasdaq's list), not today's";
   } else {
     where = "from Nasdaq's stock list, which gives no trade time";
   }
@@ -66,11 +68,12 @@ export function formatMarketFacts(input: {
   blocks.push([
     `WHOLE-MARKET SCAN (Traxora, ${etTime(run.as_of)}): ${c.total.toLocaleString("en-US")} US stocks scored.`,
     c.fresh > 0
-      ? `${c.fresh.toLocaleString("en-US")} have a timed price from the IEX exchange (real trades, one exchange only); the rest come from Nasdaq's list without a trade time.`
-      : "Prices come from Nasdaq's stock list, which gives no trade time, so none can be called up to the minute.",
+      ? `${c.fresh.toLocaleString("en-US")} have a timed price from the IEX exchange (real trades, one exchange only); the rest come from Nasdaq's list.`
+      : "No stock has a timed price today: they come from Nasdaq's stock list, so none can be called up to the minute.",
+    (c.prior_close ?? 0) > 0 ? `${c.prior_close.toLocaleString("en-US")} of those are the last session's closing prices, not today's.` : "",
     `Leaning buy: ${c.buy.toLocaleString("en-US")}, leaning sell: ${c.sell.toLocaleString("en-US")}, wait: ${c.hold.toLocaleString("en-US")}.`,
     "A lean is a scored read of price action, not a prediction or advice. Option ideas are separate and must pass Traxora's option checks.",
-  ].join(" "));
+  ].filter(Boolean).join(" "));
   if (input.asked.length || input.missing.length) {
     const lines = input.asked.map(r => rowFact(r, now));
     if (input.missing.length) lines.push(`Not in the scan: ${input.missing.join(", ")}.`);

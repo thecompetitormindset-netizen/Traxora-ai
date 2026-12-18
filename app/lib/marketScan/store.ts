@@ -30,7 +30,7 @@ export type MarketRun = {
   run_date: string;
   duration_ms: number;
   counts: {
-    total: number; fresh: number; untimed: number; stale: number; suspect: number; no_price: number;
+    total: number; fresh: number; prior_close: number; untimed: number; stale: number; suspect: number; no_price: number;
     buy: number; sell: number; hold: number; with_history: number; options_eligible: number;
   };
   sources: SourceReport[];
@@ -112,9 +112,10 @@ export function assembleRun(input: {
   const symbols = new Set<string>([...byNasdaq.keys(), ...input.alpaca.keys()]);
   const rows: MarketScanRow[] = [];
   for (const s of symbols) rows.push(scoreStock(byNasdaq.get(s) ?? null, input.alpaca.get(s) ?? null, input.stats.get(s) ?? null, ctx, s));
-  const c = { total: rows.length, fresh: 0, untimed: 0, stale: 0, suspect: 0, no_price: 0, buy: 0, sell: 0, hold: 0, with_history: 0, options_eligible: 0 };
+  const c = { total: rows.length, fresh: 0, prior_close: 0, untimed: 0, stale: 0, suspect: 0, no_price: 0, buy: 0, sell: 0, hold: 0, with_history: 0, options_eligible: 0 };
   for (const r of rows) {
     if (r.freshness === "FRESH") c.fresh++;
+    else if (r.freshness === "PRIOR_CLOSE") c.prior_close++;
     else if (r.freshness === "UNTIMED") c.untimed++;
     else if (r.freshness === "STALE") c.stale++;
     else if (r.freshness === "SUSPECT") c.suspect++;
@@ -237,13 +238,13 @@ export async function readMarketRows(symbols: string[]): Promise<MarketScanRow[]
 export async function readLeaders(side: "BUY" | "SELL", limit = 10, optionableOnly = false): Promise<MarketScanRow[]> {
   const db = tryDb();
   if (db) {
-    let q = db.from("market_scan").select("detail").eq("signal", side).in("freshness", ["FRESH", "UNTIMED"]).gte("volume", 250_000);
+    let q = db.from("market_scan").select("detail").eq("signal", side).in("freshness", ["FRESH", "PRIOR_CLOSE", "UNTIMED"]).gte("volume", 250_000);
     if (optionableOnly) q = q.eq("optionable", true);
     const { data, error } = await q.order("score", { ascending: side === "SELL" }).limit(limit);
     if (!error && data) return data.map(d => d.detail as MarketScanRow);
   }
   return [...memRows.values()]
-    .filter(r => r.signal === side && (r.freshness === "FRESH" || r.freshness === "UNTIMED") && (r.volume ?? 0) >= 250_000 && (!optionableOnly || r.optionable))
+    .filter(r => r.signal === side && (r.freshness === "FRESH" || r.freshness === "PRIOR_CLOSE" || r.freshness === "UNTIMED") && (r.volume ?? 0) >= 250_000 && (!optionableOnly || r.optionable))
     .sort((a, b) => side === "BUY" ? (b.score ?? 0) - (a.score ?? 0) : (a.score ?? 0) - (b.score ?? 0))
     .slice(0, limit);
 }

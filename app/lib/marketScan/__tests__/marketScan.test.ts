@@ -91,8 +91,8 @@ describe("scoring", () => {
   it("calls a price FRESH only with a recent trade time", () => {
     const fresh = scoreStock(aapl, { price: 270.25, tradeTime: "2026-12-17T18:50:00Z", open: 267.5, high: 271, low: 266.9, feedVolume: 9e5, barDate: TODAY, prevClose: 267.3 }, risingStats(), ctx);
     expect(fresh).toMatchObject({ freshness: "FRESH", price: 270.25, price_age_seconds: 600, price_source: "Alpaca (IEX trade)" });
-    // Nasdaq's price and netChange imply the consolidated previous close.
-    expect(fresh.prev_close).toBe(267.3);
+    // The previous close is the last stored (consolidated) close.
+    expect(fresh.prev_close).toBe(267);
     expect(fresh.volume).toBe(40_000_000);
     expect(fresh.rel_volume).toBe(2);
     expect(fresh.signal).not.toBeNull();
@@ -102,6 +102,14 @@ describe("scoring", () => {
 
     const onlyOld = scoreStock(null, { price: 269, tradeTime: "2026-12-17T17:00:00Z", open: null, high: null, low: null, feedVolume: null, barDate: TODAY, prevClose: 267.3 }, null, ctx, "AAPL");
     expect(onlyOld.freshness).toBe("STALE");
+  });
+
+  it("treats a Nasdaq price equal to the last stored close as that session", () => {
+    const r = scoreStock({ ...aapl, price: 267, netChange: 0.5 }, null, risingStats(), ctx);
+    expect(r).toMatchObject({ freshness: "PRIOR_CLOSE", price: 267, prev_close: 266.5 });
+    // 5 sessions before that session.
+    expect(r.trend5d).toBeCloseTo(((267 - 264.5) / 264.5) * 100, 2);
+    expect(rowFact(r, NOW)).toMatch(/last session's closing price/);
   });
 
   it("never fills missing inputs", () => {
@@ -185,11 +193,12 @@ describe("chat facts", () => {
 
     const run: MarketRun = {
       run_id: "mkt-1", as_of: NOW.toISOString(), run_date: TODAY, duration_ms: 3000, sources: [], top_options: [], persisted: true,
-      counts: { total: 6000, fresh: 0, untimed: 5900, stale: 0, suspect: 2, no_price: 98, buy: 700, sell: 650, hold: 4550, with_history: 4100, options_eligible: 1800 },
+      counts: { total: 6000, fresh: 0, prior_close: 4000, untimed: 1900, stale: 0, suspect: 2, no_price: 98, buy: 700, sell: 650, hold: 4550, with_history: 4100, options_eligible: 1800 },
     };
     const text = formatMarketFacts({ run, asked: [untimed], missing: ["ZZZZ"], buys: [], sells: [], ideas: [], now: NOW });
     expect(text).toMatch(/6,000 US stocks scored/);
-    expect(text).toMatch(/no trade time, so none can be called up to the minute/);
+    expect(text).toMatch(/none can be called up to the minute/);
+    expect(text).toMatch(/4,000 of those are the last session's closing prices/);
     expect(text).toMatch(/Not in the scan: ZZZZ/);
     expect(text).toMatch(/none has passed every Traxora check today/);
   });

@@ -31,7 +31,7 @@ export type BarStats = {
   sessions: number;
 };
 
-export type Freshness = "FRESH" | "STALE" | "UNTIMED" | "SUSPECT" | "NO_PRICE";
+export type Freshness = "FRESH" | "STALE" | "PRIOR_CLOSE" | "UNTIMED" | "SUSPECT" | "NO_PRICE";
 
 export type MarketScanRow = {
   symbol: string;
@@ -113,7 +113,14 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   // the evening sync), it is today's, not history.
   const completed = stats ? (stats.lastDate >= ctx.today ? { ...stats, closes: stats.closes.slice(1), volumes: stats.volumes.slice(1) } : stats) : null;
 
-  // ── Price: a fresh timed trade first, then Nasdaq's untimed last sale ──
+  // ── Price: a fresh timed trade first, then Nasdaq's list ──
+  // Nasdaq's screener has been seen serving the previous session's close in
+  // mid-afternoon (Dec 18 2026: AAPL and AMD matched yesterday's close to the
+  // cent while CBOE showed today's prices). When its price equals the last
+  // stored close, the row is treated as that session: PRIOR_CLOSE, scored on
+  // the history before it. Otherwise its time is unknown: UNTIMED.
+  const lastClose = completed?.closes[0] ?? null;
+  const nasdaqIsPriorClose = positive(n?.price) && positive(lastClose) && Math.abs(n!.price - lastClose) / lastClose < 0.0005;
   const alpacaAge = a?.tradeTime ? (nowMs - Date.parse(a.tradeTime)) / 1000 : null;
   let price: number | null = null;
   let priceTime: string | null = null;
@@ -121,23 +128,32 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   let freshness: Freshness = "NO_PRICE";
   if (positive(a?.price) && alpacaAge !== null && alpacaAge >= -5 && alpacaAge <= ctx.maxAgeSeconds) {
     price = a!.price; priceTime = a!.tradeTime; source = "Alpaca (IEX trade)"; freshness = "FRESH";
+  } else if (positive(n?.price) && nasdaqIsPriorClose) {
+    price = n!.price; source = "Nasdaq list (last session's close)"; freshness = "PRIOR_CLOSE";
   } else if (positive(n?.price)) {
     price = n!.price; source = "Nasdaq list (no trade time)"; freshness = "UNTIMED";
   } else if (positive(a?.price)) {
     price = a!.price; priceTime = a!.tradeTime; source = "Alpaca (IEX trade)"; freshness = "STALE";
   }
 
-  // ── Previous close: the consolidated one Nasdaq implies, then the store ──
-  let prevClose: number | null = null;
-  if (positive(n?.price) && n!.netChange !== null && positive(n!.price - n!.netChange)) prevClose = n!.price - n!.netChange;
-  else if (positive(a?.prevClose) && a!.barDate === ctx.today) prevClose = a!.prevClose;
-  else if (completed && positive(completed.closes[0])) prevClose = completed.closes[0];
+  // History as seen from the price's own session: a prior-close row is
+  // yesterday, so its "previous close" and 5-day base sit one session back.
+  const hist = completed && freshness === "PRIOR_CLOSE"
+    ? { closes: completed.closes.slice(1), volumes: completed.volumes.slice(1) }
+    : completed;
 
-  const avgVolume = completed && completed.volumes.length >= 5
-    ? completed.volumes.slice(0, 20).reduce((s, v) => s + v, 0) / Math.min(completed.volumes.length, 20)
+  // ── Previous close: stored history first (the consolidated close), then
+  // Alpaca's prior bar for today's session, then what Nasdaq's row implies ──
+  let prevClose: number | null = null;
+  if (hist && positive(hist.closes[0])) prevClose = hist.closes[0];
+  else if (freshness !== "UNTIMED" && freshness !== "PRIOR_CLOSE" && positive(a?.prevClose) && a!.barDate === ctx.today) prevClose = a!.prevClose;
+  else if (freshness === "UNTIMED" && n!.netChange !== null && positive(n!.price! - n!.netChange)) prevClose = n!.price! - n!.netChange;
+
+  const avgVolume = hist && hist.volumes.length >= 5
+    ? hist.volumes.slice(0, 20).reduce((s, v) => s + v, 0) / Math.min(hist.volumes.length, 20)
     : null;
   const volume = n?.volume ?? null; // consolidated; IEX volume is not the market's
-  const base5 = completed?.closes[4];
+  const base5 = hist?.closes[4];
   const trend5d = price !== null && positive(base5) ? ((price - base5) / base5) * 100 : null;
 
   const optionable = ctx.optionable.has(symbol);
@@ -152,6 +168,7 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
     optionable, market_cap: n?.marketCap ?? null, history_sessions: stats?.sessions ?? 0, note: null,
   };
   if (price === null) { row.note = "No price from either source"; return row; }
+  if (prevClose === null) { row.note = "No previous close to measure the move against"; return row; }
 
   const sanity = checkQuoteSanity({ symbol, price, previousClose: prevClose, isLargeCap: (n?.marketCap ?? 0) >= 10e9 });
   if (!sanity.ok) {
@@ -162,10 +179,10 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   }
   row.change_pct = round(sanity.changePct);
 
-  const closesOldestFirst = completed ? [...completed.closes].reverse() : [];
+  const closesOldestFirst = hist ? [...hist.closes].reverse() : [];
   const stack = trendStack(price, closesOldestFirst);
   row.trend_stack = stack;
-  const useToday = a?.barDate === ctx.today;
+  const useToday = freshness === "FRESH" && a?.barDate === ctx.today;
   const sm = smartMoneyScore({
     price, previousClose: prevClose!,
     open: useToday ? a!.open : null, high: useToday ? a!.high : null, low: useToday ? a!.low : null,

@@ -53,7 +53,7 @@ export type OptionsAnalysisResponse = {
 };
 
 export type MarketSummary = {
-  as_of: string; total: number; fresh: number; untimed: number; buy: number; sell: number; hold: number;
+  as_of: string; total: number; fresh: number; prior_close: number; untimed: number; buy: number; sell: number; hold: number;
   options_eligible: number; timed_prices: boolean;
 };
 
@@ -61,7 +61,7 @@ function marketSummary(run: MarketRun | null): MarketSummary | null {
   if (!run) return null;
   const c = run.counts;
   return {
-    as_of: run.as_of, total: c.total, fresh: c.fresh, untimed: c.untimed, buy: c.buy, sell: c.sell, hold: c.hold,
+    as_of: run.as_of, total: c.total, fresh: c.fresh, prior_close: c.prior_close ?? 0, untimed: c.untimed, buy: c.buy, sell: c.sell, hold: c.hold,
     options_eligible: c.options_eligible, timed_prices: c.fresh > 0,
   };
 }
