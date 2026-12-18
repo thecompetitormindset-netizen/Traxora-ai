@@ -3,6 +3,7 @@ import { checkRateLimit } from "@/app/lib/rateLimit";
 import { auth } from "@/auth";
 import { fitFacts } from "@/app/lib/fitFacts";
 import { redactSecrets } from "./redact";
+import { marketFactsFor } from "@/app/lib/marketScan/chatFacts";
 import { modelsFor, looksLikeBadModel, OPENAI_COMPAT_ENDPOINT, PROVIDER_TIMEOUT_MS, type ProviderName } from "@/app/lib/chatModels";
 import {
   firstReply, NoProviderConfigured, AllProvidersFailed, type Provider,
@@ -223,14 +224,18 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({})) as { messages?: unknown; facts?: unknown };
     const messages = sanitizeMessages(body.messages);
 
-    // Figures the app looked up for this question, trimmed so an empty
-    // string does not count as having supplied anything.
-    const facts = typeof body.facts === "string" && body.facts.trim()
-      ? fitFacts(body.facts.trim(), 6000)
-      : null;
     if (messages.length === 0 || messages[messages.length - 1].role !== "user") {
       return Response.json({ ok: false, error: "Invalid request." }, { status: 400 });
     }
+
+    // Figures the app looked up for this question, trimmed so an empty
+    // string does not count as having supplied anything. The stored
+    // whole-market scan comes first: the tickers the question names, the
+    // strongest leans, and today's option ideas.
+    const market = await marketFactsFor(messages[messages.length - 1].content, new URL(req.url).origin);
+    const supplied = typeof body.facts === "string" && body.facts.trim() ? body.facts.trim() : null;
+    const combined = [market, supplied].filter(Boolean).join("\n\n");
+    const facts = combined ? fitFacts(combined, 8000) : null;
 
     const text = await getAIReply(messages, facts);
     return Response.json({ ok: true, text });

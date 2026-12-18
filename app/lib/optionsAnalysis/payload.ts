@@ -290,6 +290,8 @@ export type BuildArgs = {
   asOf: string;
   chainJson: unknown;
   barsJson: unknown;
+  /** Daily bars already in hand (Traxora's stored history); used instead of barsJson when given. */
+  storedBars?: DailyBar[] | null;
   earnings: EarningsCalendar;
   ivHistory?: number[];
   smartMoney?: "BUY" | "SELL" | "HOLD" | null;
@@ -301,7 +303,7 @@ export function buildAnalysisInput(a: BuildArgs): AnalysisInput {
   const rules = a.rules ?? OPTIONS_RULES;
   const today = etTradingDate(new Date(a.asOf));
   const chain = parseCboeChain(a.chainJson, a.symbol, a.asOf, rules);
-  const bars = parseYahooBars(a.barsJson);
+  const bars = a.storedBars?.length ? a.storedBars : parseYahooBars(a.barsJson);
   const price = chain?.price ?? null;
 
   const contracts: InputContract[] | null = chain
@@ -358,7 +360,9 @@ export function buildAnalysisInput(a: BuildArgs): AnalysisInput {
     user_context: a.userContext ?? null,
     sources: [
       { name: CBOE_SOURCE, snapshot_timestamp: chain?.snapshotTimestamp ?? null, note: "15-minute delayed; each bid/ask time is taken as snapshot time minus the 15-minute delay" },
-      { name: "Yahoo Finance daily bars", snapshot_timestamp: null, note: "Levels and structure use completed sessions only" },
+      a.storedBars?.length
+        ? { name: "Traxora stored daily bars (Polygon)", snapshot_timestamp: null, note: "Levels and structure use completed sessions only" }
+        : { name: "Yahoo Finance daily bars", snapshot_timestamp: null, note: "Levels and structure use completed sessions only" },
       { name: "Alpha Vantage earnings calendar", snapshot_timestamp: null, note: a.earnings.fetchedOk ? "3-month horizon" : "Unavailable for this run" },
     ],
   };
@@ -385,7 +389,7 @@ async function cboeTurn() {
   if (wait) await new Promise(r => setTimeout(r, wait));
 }
 
-export async function fetchAnalysisSources(symbol: string): Promise<{ chainJson: unknown; barsJson: unknown }> {
+export async function fetchAnalysisSources(symbol: string, opts: { skipBars?: boolean } = {}): Promise<{ chainJson: unknown; barsJson: unknown }> {
   // One polite retry when a provider says "slow down" (429) — the whole-universe
   // scan makes thousands of these calls.
   const get = async (url: string, headers: Record<string, string>) => {
@@ -417,7 +421,8 @@ export async function fetchAnalysisSources(symbol: string): Promise<{ chainJson:
   };
   const [chainJson, barsJson] = await Promise.all([
     cboe(),
-    get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=6mo`,
+    // Stored history in hand: no Yahoo call (it rate-limits the scan).
+    opts.skipBars ? Promise.resolve(null) : get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=6mo`,
       { "User-Agent": "Mozilla/5.0" }),
   ]);
   return { chainJson, barsJson };

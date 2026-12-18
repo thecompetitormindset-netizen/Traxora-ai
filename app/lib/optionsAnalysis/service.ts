@@ -2,7 +2,7 @@
 // deterministic analysis → application review. No model calls.
 
 import { fetchAVCalendar } from "@/app/api/market/earnings-calendar/route";
-import { atmIvOf, buildAnalysisInput, fetchAnalysisSources, parseEarningsCsv, type EarningsCalendar } from "./payload";
+import { atmIvOf, buildAnalysisInput, fetchAnalysisSources, parseEarningsCsv, type DailyBar, type EarningsCalendar } from "./payload";
 import { analyzeDeterministic } from "./engine";
 import { reviewAnalysis, type Review } from "./validate";
 import type { AnalysisInput } from "./schema";
@@ -37,14 +37,14 @@ export function analyzeInput(input: AnalysisInput, symbol: string): StoredAnalys
 
 /** Fetch public data for one symbol and analyze it. Null if the input could not be built. */
 export async function analyzeLiveSymbol(
-  symbol: string, earnings: EarningsCalendar, ivHistory: number[],
+  symbol: string, earnings: EarningsCalendar, ivHistory: number[], storedBars?: DailyBar[] | null,
 ): Promise<{ row: StoredAnalysis; atmIv: number | null } | null> {
-  const { chainJson, barsJson } = await fetchAnalysisSources(symbol);
+  const { chainJson, barsJson } = await fetchAnalysisSources(symbol, { skipBars: !!storedBars?.length });
   // as_of is taken after the fetch so it is never earlier than the data.
   const asOf = new Date().toISOString();
   let input: AnalysisInput;
   try {
-    input = buildAnalysisInput({ symbol, asOf, chainJson, barsJson, earnings, ivHistory });
+    input = buildAnalysisInput({ symbol, asOf, chainJson, barsJson, storedBars, earnings, ivHistory });
   } catch (err) {
     console.error(`[options-analysis] ${symbol} input build failed:`, err instanceof Error ? err.message : err);
     return null;

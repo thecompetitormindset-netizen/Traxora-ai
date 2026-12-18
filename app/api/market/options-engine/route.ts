@@ -23,6 +23,8 @@ import { STATE_SYMBOL, getScanState, isRunning, lastScanError, readCandidates, r
 import { buildUniverse } from "@/app/lib/optionsAnalysis/universe";
 import { pickRechecks } from "@/app/lib/optionsAnalysis/recheck";
 import { plainReason } from "@/app/components/fieldnotes/uiState";
+import { readMarketRun, type MarketRun } from "@/app/lib/marketScan/store";
+import { refreshMarketScanIfOld } from "@/app/lib/marketScan/refresh";
 
 const REFRESH_WHILE_OPEN_MS   = 5 * 60 * 1000;
 const REFRESH_WHILE_CLOSED_MS = 30 * 60 * 1000;
@@ -46,19 +48,40 @@ export type OptionsAnalysisResponse = {
   analyses: DisplayAnalysis[];
   scan: ScanSummary | null;
   reasons: { reason: string; count: number }[];
+  /** The latest whole-market scan the option checks were chosen from. */
+  market: MarketSummary | null;
 };
+
+export type MarketSummary = {
+  as_of: string; total: number; fresh: number; untimed: number; buy: number; sell: number; hold: number;
+  options_eligible: number; timed_prices: boolean;
+};
+
+function marketSummary(run: MarketRun | null): MarketSummary | null {
+  if (!run) return null;
+  const c = run.counts;
+  return {
+    as_of: run.as_of, total: c.total, fresh: c.fresh, untimed: c.untimed, buy: c.buy, sell: c.sell, hold: c.hold,
+    options_eligible: c.options_eligible, timed_prices: c.fresh > 0,
+  };
+}
 
 export type ScanSummary = {
   total: number; thin: number; deep: number; checked: number; unavailable: number;
+  /** Optionable names the whole-market scan ranked below the top ones (their chains aren't fetched). */
+  ranked: number;
   running: boolean; finished: boolean; started_at: string; updated_at: string;
 };
 
-const RESCAN_AFTER_MS = 60 * 60_000; // during market hours, start a new pass when the last one is this old
+// During market hours, start a new pass when the last one finished this long
+// ago. A pass on the whole-market scan's top names takes minutes, so it can
+// repeat inside the 40-minute window delayed quotes stay usable.
+const RESCAN_AFTER_MS = 30 * 60_000;
 
 function summarize(s: ScanState | null): ScanSummary | null {
   if (!s) return null;
   return {
-    total: s.total, thin: s.thin, deep: s.deep.length, checked: s.checked, unavailable: s.unavailable,
+    total: s.total, thin: s.thin, deep: s.deep.length, checked: s.checked, unavailable: s.unavailable, ranked: s.ranked ?? 0,
     running: isRunning(s), finished: !!s.finished_at, started_at: s.started_at, updated_at: s.updated_at,
   };
 }
@@ -98,9 +121,11 @@ const RECHECK_MAX = 4;
 const MEMCACHE_TTL_MS = 10 * 60_000;
 
 const THIN_REASON = "Shares barely trade — its options are too thin";
+const RANKED_REASON = "The whole-market scan ranked it below today's top names";
 
 async function overview(origin: string, actor: string, force: boolean): Promise<Response> {
-  const state = await getScanState();
+  const [state, marketRun] = await Promise.all([getScanState(), readMarketRun().catch(() => null)]);
+  refreshMarketScanIfOld(origin, marketRun);
   const action = force && !isRunning(state) ? "start" : scanAction(state);
   if (action && Date.now() - lastKickAt > KICK_COOLDOWN_MS) {
     lastKickAt = Date.now();
@@ -141,6 +166,7 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
   if (state?.thin) counts.set(THIN_REASON, state.thin);
+  if (state?.ranked) counts.set(RANKED_REASON, state.ranked);
   const reasons = [...counts.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
 
   let scan = summarize(state);
@@ -150,7 +176,7 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
     const u = await buildUniverse().catch(() => null);
     scan = {
       total: u ? u.deep.length + u.thin.length : summaries.length, thin: 0, deep: u?.deep.length ?? summaries.length,
-      checked: 0, unavailable: 0, running: false, finished: false, started_at: now.toISOString(), updated_at: now.toISOString(),
+      checked: 0, unavailable: 0, ranked: 0, running: false, finished: false, started_at: now.toISOString(), updated_at: now.toISOString(),
     };
   }
   const body: OptionsAnalysisResponse = {
@@ -163,6 +189,7 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
     analyses: shown.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.symbol.localeCompare(b.symbol)),
     scan,
     reasons,
+    market: marketSummary(marketRun),
   };
   return Response.json(body, { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } });
 }
