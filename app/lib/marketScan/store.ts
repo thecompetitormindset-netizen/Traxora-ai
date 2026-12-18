@@ -150,10 +150,11 @@ async function doRun(): Promise<MarketRun> {
   // Loaded here, not at the top: universe.ts pulls in route modules (auth),
   // which the pure parts of this file and their tests don't need.
   const { loadOptionableSymbols } = await import("../optionsAnalysis/universe");
-  // Nasdaq's list first, on its own: on the live site it timed out twice
-  // while the history query ran beside it (Dec 18), though it answered in
-  // seconds from a preview with no database. The history read follows.
-  const [nasdaq, optionable] = await Promise.all([fetchNasdaqStocks(), loadOptionableSymbols()]);
+  // Nasdaq's list first, with one short try: it answers previews in seconds
+  // but has not answered the live site at all (Dec 18), and the whole run
+  // must fit the route's 60-second limit (two 25-second tries did not).
+  // The stored history is read after it and carries the scan on its own.
+  const [nasdaq, optionable] = await Promise.all([fetchNasdaqStocks(10_000, 1), loadOptionableSymbols()]);
   const statsStarted = Date.now();
   const stats = await loadBarStats();
   const sources: SourceReport[] = [nasdaq.report];
