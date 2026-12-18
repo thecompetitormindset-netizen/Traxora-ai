@@ -143,13 +143,6 @@ export default function RootLayout({
                   "applicationCategory": "FinanceApplication",
                   "operatingSystem": "Web",
                   "browserRequirements": "Requires JavaScript",
-                  "aggregateRating": {
-                    "@type": "AggregateRating",
-                    "ratingValue": "4.8",
-                    "reviewCount": "127",
-                    "bestRating": "5",
-                    "worstRating": "1",
-                  },
                   "offers": {
                     "@type": "Offer",
                     "price": "0",
