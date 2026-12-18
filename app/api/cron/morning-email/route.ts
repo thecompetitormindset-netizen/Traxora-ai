@@ -3,6 +3,8 @@ import { SITE_HOST, siteUrl } from "@/app/lib/site";
 import { smartMoneyScore } from "@/app/lib/smartMoney";
 import { postToDiscord, buildBriefingEmbed } from "@/app/lib/discord";
 import { fullQuote } from "@/app/lib/marketQuote";
+import { historyFromBars, storedHistoryNote, MIN_VOLUME_SESSIONS, type BriefHistory as StoredHistory } from "@/app/lib/briefHistory";
+import type { DailyBar } from "@/app/lib/polygonBars";
 
 export const runtime  = "nodejs";
 export const maxDuration = 60;
@@ -89,10 +91,23 @@ const WATCHLIST = [
 // watching, that is the worst place in the app for it.
 //
 // Nulls now pass through, and the price and change come from Finnhub.
-async function fetchQuote(symbol: string) {
+//
+// The 52-week range and the volume average fall back to the stored daily bars
+// when Yahoo does not supply them, which is nearly always: see briefHistory.ts
+// for why, without them, no name can score a BUY or SELL.
+async function fetchQuote(symbol: string, stored?: DailyBar[]) {
   try {
     const q = await fullQuote(symbol, { range: "2d", yahooBudgetMs: 40_000 });
     if (!q) return null;
+    const hist: StoredHistory | null = stored && stored.length > 0 ? historyFromBars(stored, q.price) : null;
+    // Volume and its average come from one source together, never mixed.
+    const yahooVol = q.avgVolume != null && q.volume != null;
+    const histVol  = hist?.avgVolume != null && hist.volume != null;
+    const vol    = yahooVol ? q.volume    : histVol ? hist!.volume    : q.volume;
+    const avgVol = yahooVol ? q.avgVolume : histVol ? hist!.avgVolume : null;
+    const yahoo52 = q.high52w != null && q.low52w != null;
+    const high52 = yahoo52 ? q.high52w : hist?.high52w ?? null;
+    const low52  = yahoo52 ? q.low52w  : hist?.low52w  ?? null;
     return {
       symbol,
       price:  q.price,
@@ -101,14 +116,14 @@ async function fetchQuote(symbol: string) {
       chg:    q.changePercent,
       high:   q.high,
       low:    q.low,
-      vol:    q.volume,
-      avgVol: q.avgVolume,
-      high52: q.high52w,
-      low52:  q.low52w,
+      vol,
+      avgVol,
+      high52,
+      low52,
       name:   q.name ?? symbol,
       /** False when the volume history was unavailable, so volume-derived
        *  signals in this row are absent rather than neutral. */
-      enriched: q.enriched,
+      enriched: vol != null && avgVol != null && avgVol > 0,
     };
   } catch { return null; }
 }
@@ -420,7 +435,7 @@ function buildFuturesSection(stocks: ReturnType<typeof analyze>[]): string {
 }
 
 // ── Email builder (fully table-based — no flexbox, works in Gmail/Outlook/Apple Mail) ──
-function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSection = "", watchlistSection = "", optionsSection = "", futuresSection = ""): string {
+function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSection = "", watchlistSection = "", optionsSection = "", futuresSection = "", historyNote = ""): string {
   const sc = (sig: string) => sig === "BUY" ? "#10b981" : sig === "SELL" ? "#f87171" : "#fbbf24";
   const cc = (n: number)   => n >= 0 ? "#10b981" : "#f87171";
 
@@ -759,6 +774,7 @@ function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSect
   <tr>
     <td style="padding-top:18px;border-top:1px solid #252345;text-align:center">
       <p style="margin:0;font-size:10px;color:#333368">For educational purposes only &middot; Not financial advice &middot; Past signals do not guarantee future results</p>
+      ${historyNote ? `<p style="margin:6px 0 0;font-size:10px;color:#4b5675">${historyNote}</p>` : ""}
       <p style="margin:6px 0 0;font-size:10px;color:#252345">Traxora AI &middot; Sent weekdays at 8:30 AM ET</p>
     </td>
   </tr>
@@ -800,8 +816,21 @@ export async function GET(req: Request) {
     return Response.json({ error: "No subscribers — add CRON_EMAIL to Vercel env vars or subscribe in Settings" }, { status: 400 });
   }
 
+  // Stored daily bars for the watchlist, read once. A failure here leaves the
+  // brief exactly as it was, scoring from whatever the live quote carries.
+  let storedBars = new Map<string, DailyBar[]>();
+  let storedBarsRead = true;
+  try {
+    const { barsForMany } = await import("@/app/lib/barsStore");
+    storedBars = await barsForMany(WATCHLIST, MIN_VOLUME_SESSIONS);
+  } catch (e) {
+    storedBarsRead = false;
+    console.warn("[morning-email] stored bars unavailable:", e instanceof Error ? e.message : e);
+  }
+  const historyNote = storedHistoryNote(storedBarsRead ? storedBars : null, WATCHLIST.length);
+
   const [quotes, prevHistory, userWatchlists, optionsPlays] = await Promise.all([
-    Promise.all(WATCHLIST.map(fetchQuote)).then(r => r.filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]),
+    Promise.all(WATCHLIST.map(s => fetchQuote(s, storedBars.get(s)))).then(r => r.filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]),
     loadHistory(),
     getUserWatchlists(),
     fetchOptionsPlays(),
@@ -813,7 +842,7 @@ export async function GET(req: Request) {
     [...userWatchlists.values()].flat().filter((s) => !globalSet.has(s))
   )].slice(0, 30);
   const extraQuotes = extraSyms.length > 0
-    ? (await Promise.all(extraSyms.map(fetchQuote))).filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]
+    ? (await Promise.all(extraSyms.map(s => fetchQuote(s)))).filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]
     : [];
 
   const allQuotes  = [...quotes, ...extraQuotes];
@@ -835,7 +864,7 @@ export async function GET(req: Request) {
 
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
-    const html = buildEmail(top20, date, perfSection, "", optionsSection, futuresSection);
+    const html = buildEmail(top20, date, perfSection, "", optionsSection, futuresSection, historyNote);
     return Response.json({ error: "RESEND_API_KEY is not set — add it to .env.local", preview: html }, { status: 500 });
   }
 
@@ -846,7 +875,7 @@ export async function GET(req: Request) {
   for (const email of recipients) {
     const userSyms         = userWatchlists.get(email) ?? [];
     const watchlistSection = buildWatchlistSection(userSyms, analysisMap);
-    const html             = buildEmail(top20, date, perfSection, watchlistSection, optionsSection, futuresSection);
+    const html             = buildEmail(top20, date, perfSection, watchlistSection, optionsSection, futuresSection, historyNote);
     const { error: sendError } = await resend.emails.send({
       from:    process.env.RESEND_FROM ?? "Traxora AI <onboarding@resend.dev>",
       to:      [email],
