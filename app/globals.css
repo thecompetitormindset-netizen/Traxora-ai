@@ -3682,3 +3682,124 @@ html[data-theme] :is(.lp2-head, .an-title),
   .an-stat:not(.is-lead), .an-stat:not(.is-lead):hover { transition: none; transform: none; }
   .lp2-go:active { transform: none; }
 }
+
+/* ── Type inside the app ─────────────────────────────────────────────────────
+   Three voices, each with one job:
+   - the display serif (Instrument Serif) for what you came to read: the
+     answer's title, the one figure it is about, section heads and page titles;
+   - Geist for everything you read through: sentences, names, buttons;
+   - Geist's tabular figures for numbers that sit in a column, so digits line
+     up and a 1 is as wide as an 8.
+   Small labels used to be tiny capitals spaced out, which is hard to read at
+   12px; they are now ordinary words at a size you can read, a little heavier
+   and a little quieter than the text they label. */
+
+/* The figure the answer is about, in the same serif as its title. */
+.an-stat.is-lead .an-stat-value {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(3.4rem, 12vw, 6.4rem);
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+  font-variant-numeric: lining-nums;
+}
+.an-stat.is-lead .an-stat-label { font-size: 0.9rem; }
+.an-stat.is-lead .an-stat-hint {
+  max-width: 46ch;
+  font-size: 1rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* The quieter figures: medium weight, tight, columns that line up. */
+.an-stat-value,
+.an-row-right,
+.an-deep-item dd {
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.an-stat:not(.is-lead) .an-stat-value { font-size: 1.5rem; line-height: 1.15; }
+.an-row-right { font-size: 1.1rem; }
+.an-row.is-lead .an-row-right { font-size: 2.1rem; font-weight: 450; }
+.an-deep-item dd { font-size: 1.15rem; }
+
+/* Labels: plain words, readable size, no shouting. */
+.an-stat-label,
+.an-deep-item dt,
+.an-deep-table th {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--text-muted);
+}
+.an-said-who,
+.ch-who {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.an-stat-more { font-size: 0.78rem; letter-spacing: 0; }
+.an-deep-hint { font-size: 0.78rem; line-height: 1.5; }
+
+/* Section heads inside a breakdown read as headings, not as stamps. */
+.an-deep-head {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-size: 1.45rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--text-primary);
+}
+
+/* Reading text: a comfortable line length, no lone last words. */
+.an-title, .an-deep-head { text-wrap: balance; }
+.an-summary {
+  max-width: 62ch;
+  font-size: clamp(1.02rem, 1.9vw, 1.16rem);
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+.an-row-sub, .an-row-detail, .an-deep-blurb, .an-deep-points li, .an-said-text, .ch-body, .an-note {
+  text-wrap: pretty;
+}
+.an-deep-blurb, .an-deep-points li { max-width: 68ch; font-size: 0.92rem; }
+.ch-body { font-size: 1.04rem; line-height: 1.68; }
+
+/* Lists of names: the name leads, the line under it supports. */
+.an-row-title { font-weight: 500; letter-spacing: -0.008em; }
+.an-row.is-lead .an-row-title {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-size: 1.75rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.sl-hit-name { font-weight: 500; letter-spacing: -0.01em; }
+
+/* Tables: right-aligned figures that line up, a calmer first column. */
+.an-deep-table { font-size: 0.9rem; }
+.an-deep-table td { font-variant-numeric: tabular-nums lining-nums; }
+.an-deep-table td:first-child { font-weight: 500; }
+.an-deep-table tbody tr { transition: background 120ms ease; }
+.an-deep-table tbody tr:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
+
+/* The other tools' pages: their titles in the display serif, and figures in
+   tables lined up. Elsewhere the app keeps its ordinary digits on purpose,
+   so a number reads the same in a box as in a sentence. */
+html[data-theme] body:not(:has(.lp-root)) main h1 {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+html[data-theme] body:not(:has(.lp-root)) :is(td, th),
+html[data-theme] body:not(:has(.lp-root)) :is(td, th) :is(.font-mono, [data-price], .tabular-nums, .fn-num) {
+  font-variant-numeric: tabular-nums !important;
+  font-feature-settings: "tnum" 1 !important;
+}
