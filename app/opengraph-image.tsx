@@ -20,26 +20,26 @@ export default function OGImage() {
         }}
       >
         {/* Ambient glows */}
-        <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(circle at 30% 50%, #10b98114 0%, transparent 55%), radial-gradient(circle at 80% 30%, #6366f10a 0%, transparent 45%)" }} />
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", backgroundImage: "radial-gradient(circle at 30% 50%, #10b98114 0%, transparent 55%), radial-gradient(circle at 80% 30%, #6366f10a 0%, transparent 45%)" }} />
 
         {/* Left panel */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", padding: "72px 60px 72px 80px" }}>
           {/* Logo */}
           <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "44px" }}>
-            <div style={{ width: "44px", height: "44px", background: "#059669", borderRadius: "12px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "20px" }}>
-              📈
+            <div style={{ width: "44px", height: "44px", background: "#059669", borderRadius: "12px", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "24px", fontWeight: 900, color: "#ecfdf5" }}>
+              T
             </div>
             <span style={{ fontSize: "22px", fontWeight: 900, color: "#f1f5f9", letterSpacing: "-0.5px" }}>Traxora AI</span>
           </div>
 
           {/* Headline */}
-          <div style={{ fontSize: "58px", fontWeight: 900, color: "#f1f5f9", letterSpacing: "-2px", lineHeight: 1.08, marginBottom: "22px" }}>
-            Trade Like<br />
+          <div style={{ display: "flex", flexDirection: "column", fontSize: "58px", fontWeight: 900, color: "#f1f5f9", letterSpacing: "-2px", lineHeight: 1.08, marginBottom: "22px" }}>
+            <span>Trade Like</span>
             <span style={{ color: "#10b981" }}>Smart Money.</span>
           </div>
 
           {/* Subtext */}
-          <div style={{ fontSize: "20px", color: "#7b8db4", lineHeight: 1.5, marginBottom: "40px", maxWidth: "440px" }}>
+          <div style={{ display: "flex", fontSize: "20px", color: "#7b8db4", lineHeight: 1.5, marginBottom: "40px", maxWidth: "440px" }}>
             AI-powered BUY / SELL / HOLD signals with volume profile, options flow &amp; daily briefings.
           </div>
 
@@ -52,15 +52,15 @@ export default function OGImage() {
 
         {/* Right panel — signal card */}
         <div style={{ width: "420px", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 50px" }}>
-          <div style={{ fontSize: "11px", fontWeight: 700, color: "#4b5675", letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: "20px" }}>
+          <div style={{ display: "flex", fontSize: "11px", fontWeight: 700, color: "#4b5675", letterSpacing: "0.15em", textTransform: "uppercase", marginBottom: "20px" }}>
             Live signal · demo
           </div>
 
           {/* Signal card */}
-          <div style={{ background: "#13112a", border: "2px solid #10b98140", borderRadius: "22px", width: "100%", overflow: "hidden" }}>
+          <div style={{ display: "flex", flexDirection: "column", background: "#13112a", border: "2px solid #10b98140", borderRadius: "22px", width: "100%", overflow: "hidden" }}>
             {/* Header */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "22px 24px 18px", borderBottom: "1px solid #252345" }}>
-              <div>
+              <div style={{ display: "flex", flexDirection: "column" }}>
                 <div style={{ fontSize: "28px", fontWeight: 900, color: "#f1f5f9", letterSpacing: "-0.5px" }}>NVDA</div>
                 <div style={{ fontSize: "13px", color: "#4b5675", marginTop: "2px" }}>NVIDIA Corp.</div>
               </div>
@@ -85,16 +85,16 @@ export default function OGImage() {
             </div>
 
             {/* Footer */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 24px", borderTop: "1px solid #252345", background: "#0d0b1a60" }}>
-              <div style={{ fontSize: "13px", color: "#4b5675" }}>Confidence: <span style={{ color: "#10b981", fontWeight: 700 }}>High</span></div>
-              <div style={{ display: "flex", gap: "16px", fontSize: "13px" }}>
-                <span style={{ color: "#4b5675" }}>Stop <span style={{ color: "#f43f5e", fontWeight: 700 }}>$198</span></span>
-                <span style={{ color: "#4b5675" }}>R:R <span style={{ color: "#f1f5f9", fontWeight: 700 }}>2.3:1</span></span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px", padding: "14px 20px", borderTop: "1px solid #252345", background: "#0d0b1a60" }}>
+              <div style={{ display: "flex", gap: "6px", fontSize: "13px", color: "#4b5675" }}><span>Confidence</span><span style={{ color: "#10b981", fontWeight: 700 }}>High</span></div>
+              <div style={{ display: "flex", gap: "12px", fontSize: "13px" }}>
+                <span style={{ display: "flex", gap: "6px", color: "#4b5675" }}><span>Stop</span><span style={{ color: "#f43f5e", fontWeight: 700 }}>$198</span></span>
+                <span style={{ display: "flex", gap: "6px", color: "#4b5675" }}><span>R:R</span><span style={{ color: "#f1f5f9", fontWeight: 700 }}>2.3:1</span></span>
               </div>
             </div>
           </div>
 
-          <div style={{ fontSize: "12px", color: "#333368", marginTop: "14px" }}>
+          <div style={{ display: "flex", fontSize: "12px", color: "#333368", marginTop: "14px" }}>
             Powered by Claude Sonnet 4.6 · Not financial advice
           </div>
         </div>
