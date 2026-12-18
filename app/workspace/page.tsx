@@ -299,15 +299,26 @@ export default function SpotlightPage() {
         <Pulse />
         <header className="sl-ask">
           {!answer && !busy && <p className="sl-brand">traxora</p>}
-          <input
-            ref={inputRef} className="sl-field" value={query}
-            onChange={e => { setQuery(e.target.value); setCursor(0); }}
-            onKeyDown={onFieldKey}
-            placeholder="ask anything…"
-            aria-label="Ask anything"
-            autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-            enterKeyHint="search" inputMode="search" type="search"
-          />
+          {/* Out of an answer by a tap, not only by Escape. A phone has no
+              Escape key, so an answer used to be a place you could not leave
+              except by reloading the page. */}
+          <div className="sl-bar">
+            {(answer || busy) && (
+              <button type="button" className="sl-home" onClick={back} aria-label="Back to the start">
+                <span aria-hidden="true">←</span>
+                <span className="sl-home-word">Home</span>
+              </button>
+            )}
+            <input
+              ref={inputRef} className="sl-field" value={query}
+              onChange={e => { setQuery(e.target.value); setCursor(0); }}
+              onKeyDown={onFieldKey}
+              placeholder="ask anything…"
+              aria-label="Ask anything"
+              autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+              enterKeyHint="search" inputMode="search" type="search"
+            />
+          </div>
 
           {query.trim() ? (
             <div className="sl-results" role="listbox" aria-label="Answers">
@@ -335,17 +346,29 @@ export default function SpotlightPage() {
               ))}
             </div>
           ) : !answer && !busy ? (
+            // What you can ask and what you can open, as two groups of cards a
+            // thumb can hit. They were a single line of small grey words, which
+            // read as a footnote rather than as the way into the app.
             <div className="sl-names">
-              {INTENTS.map(i => (
-                <button
-                  key={i.id} className="sl-name"
-                  onClick={() => choose({ kind: "intent", intent: i })}
-                  // A tool's page is fetched while the pointer is on its name,
-                  // so the tap lands on something already loaded.
-                  onPointerEnter={i.kind === "tool" ? () => router.prefetch(i.href) : undefined}
-                >
-                  {i.label}
-                </button>
+              {([["answer", "Ask about"], ["tool", "Open a tool"]] as const).map(([kind, heading]) => (
+                <section key={kind} className="sl-group" aria-label={heading}>
+                  <h2 className="sl-group-head">{heading}</h2>
+                  <div className="sl-cards">
+                    {INTENTS.filter(i => (kind === "tool") === (i.kind === "tool")).map(i => (
+                      <button
+                        key={i.id} type="button" className="sl-name sl-card"
+                        onClick={() => choose({ kind: "intent", intent: i })}
+                        // A tool's page is fetched while the pointer is on its name,
+                        // so the tap lands on something already loaded.
+                        onPointerEnter={i.kind === "tool" ? () => router.prefetch(i.href) : undefined}
+                      >
+                        <span className="sl-card-name">{i.label}</span>
+                        <span className="sl-card-blurb">{i.blurb}</span>
+                        <span className="sl-card-go" aria-hidden="true">→</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           ) : null}
