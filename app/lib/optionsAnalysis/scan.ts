@@ -163,9 +163,10 @@ export async function runChunk(runId: string, budgetMs: number, actor: string): 
   const today = s.run_date;
 
   while (s.offset < s.deep.length && Date.now() < deadline - 8_000) {
-    // CBOE is refusing requests: pause, then carry on (never hammer it).
+    // CBOE is refusing requests: pause, then carry on (never hammer it). Too
+    // late in the chunk to wait 20s: stop here, and the next chunk pauses first.
     if (cboeBlocked()) {
-      if (Date.now() > deadline - 30_000) break;
+      if (Date.now() > deadline - 25_000) break;
       await new Promise(r => setTimeout(r, 20_000));
       resetCboe();
       continue;
@@ -180,7 +181,9 @@ export async function runChunk(runId: string, budgetMs: number, actor: string): 
       while (next < slice.length) {
         const sym = slice[next++];
         try {
-          if (cboeBlocked()) { skipped.push(sym); continue; }  // handled after the batch
+          // CBOE pushed back, or the chunk's time is nearly used up: leave the
+          // name for the next chunk rather than run past the function's limit.
+          if (cboeBlocked() || Date.now() > deadline - 8_000) { skipped.push(sym); continue; }
           const r = await analyzeLiveSymbol(sym, s.earnings, iv.get(sym) ?? []);
           if (!r) { s.unavailable++; continue; }
           rows.push(slim({ ...r.row, run_date: today }));
@@ -190,7 +193,7 @@ export async function runChunk(runId: string, budgetMs: number, actor: string): 
       }
     }));
     await saveRows(db, rows, ivRows, actor);
-    // Names skipped because CBOE pushed back are retried from where we stopped.
+    // Names skipped (CBOE pushed back, or out of time) are retried from where we stopped.
     s.offset += slice.length;
     if (skipped.length) s.deep.splice(s.offset, 0, ...skipped);
     s.updated_at = new Date().toISOString();

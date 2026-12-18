@@ -203,6 +203,21 @@ export function nyseSessionStatus(d: Date = new Date()): SessionStatus {
 }
 
 /**
+ * Minutes after the 9:30 ET open before a whole-market options pass may start.
+ * CBOE's free quotes run about 15 minutes behind, so right after the open each
+ * underlying still shows the previous session's last trade and fails the
+ * engine's freshness gate. A pass that starts then marks every popular name as
+ * "too old" and never looks at them again.
+ */
+export const SCAN_WARMUP_MINUTES = 20;
+
+/** True once the session is open and the delayed quotes have caught up. */
+export function scanWarm(d: Date = new Date()): boolean {
+  if (nyseSessionStatus(d).status !== "OPEN") return false;
+  return etParts(d).mins >= 570 + SCAN_WARMUP_MINUTES;
+}
+
+/**
  * The next instant the regular session opens, or null if the market is already
  * open. Walks forward a day at a time over the derived calendar, which only
  * works now that the calendar has no expiry — the old lists ran out and every
