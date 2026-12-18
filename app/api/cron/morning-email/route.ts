@@ -3,7 +3,7 @@ import { SITE_HOST, siteUrl } from "@/app/lib/site";
 import { smartMoneyScore } from "@/app/lib/smartMoney";
 import { postToDiscord, buildBriefingEmbed } from "@/app/lib/discord";
 import { fullQuote } from "@/app/lib/marketQuote";
-import { historyFromBars, MIN_VOLUME_SESSIONS, type BriefHistory as StoredHistory } from "@/app/lib/briefHistory";
+import { historyFromBars, storedHistoryNote, MIN_VOLUME_SESSIONS, type BriefHistory as StoredHistory } from "@/app/lib/briefHistory";
 import type { DailyBar } from "@/app/lib/polygonBars";
 
 export const runtime  = "nodejs";
@@ -435,7 +435,7 @@ function buildFuturesSection(stocks: ReturnType<typeof analyze>[]): string {
 }
 
 // ── Email builder (fully table-based — no flexbox, works in Gmail/Outlook/Apple Mail) ──
-function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSection = "", watchlistSection = "", optionsSection = "", futuresSection = ""): string {
+function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSection = "", watchlistSection = "", optionsSection = "", futuresSection = "", historyNote = ""): string {
   const sc = (sig: string) => sig === "BUY" ? "#10b981" : sig === "SELL" ? "#f87171" : "#fbbf24";
   const cc = (n: number)   => n >= 0 ? "#10b981" : "#f87171";
 
@@ -774,6 +774,7 @@ function buildEmail(stocks: ReturnType<typeof analyze>[], date: string, perfSect
   <tr>
     <td style="padding-top:18px;border-top:1px solid #252345;text-align:center">
       <p style="margin:0;font-size:10px;color:#333368">For educational purposes only &middot; Not financial advice &middot; Past signals do not guarantee future results</p>
+      ${historyNote ? `<p style="margin:6px 0 0;font-size:10px;color:#4b5675">${historyNote}</p>` : ""}
       <p style="margin:6px 0 0;font-size:10px;color:#252345">Traxora AI &middot; Sent weekdays at 8:30 AM ET</p>
     </td>
   </tr>
@@ -818,12 +819,15 @@ export async function GET(req: Request) {
   // Stored daily bars for the watchlist, read once. A failure here leaves the
   // brief exactly as it was, scoring from whatever the live quote carries.
   let storedBars = new Map<string, DailyBar[]>();
+  let storedBarsRead = true;
   try {
     const { barsForMany } = await import("@/app/lib/barsStore");
     storedBars = await barsForMany(WATCHLIST, MIN_VOLUME_SESSIONS);
   } catch (e) {
+    storedBarsRead = false;
     console.warn("[morning-email] stored bars unavailable:", e instanceof Error ? e.message : e);
   }
+  const historyNote = storedHistoryNote(storedBarsRead ? storedBars : null, WATCHLIST.length);
 
   const [quotes, prevHistory, userWatchlists, optionsPlays] = await Promise.all([
     Promise.all(WATCHLIST.map(s => fetchQuote(s, storedBars.get(s)))).then(r => r.filter(Boolean) as NonNullable<Awaited<ReturnType<typeof fetchQuote>>>[]),
@@ -860,7 +864,7 @@ export async function GET(req: Request) {
 
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) {
-    const html = buildEmail(top20, date, perfSection, "", optionsSection, futuresSection);
+    const html = buildEmail(top20, date, perfSection, "", optionsSection, futuresSection, historyNote);
     return Response.json({ error: "RESEND_API_KEY is not set — add it to .env.local", preview: html }, { status: 500 });
   }
 
@@ -871,7 +875,7 @@ export async function GET(req: Request) {
   for (const email of recipients) {
     const userSyms         = userWatchlists.get(email) ?? [];
     const watchlistSection = buildWatchlistSection(userSyms, analysisMap);
-    const html             = buildEmail(top20, date, perfSection, watchlistSection, optionsSection, futuresSection);
+    const html             = buildEmail(top20, date, perfSection, watchlistSection, optionsSection, futuresSection, historyNote);
     const { error: sendError } = await resend.emails.send({
       from:    process.env.RESEND_FROM ?? "Traxora AI <onboarding@resend.dev>",
       to:      [email],

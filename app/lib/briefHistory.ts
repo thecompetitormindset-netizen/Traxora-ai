@@ -81,3 +81,34 @@ export function historyFromBars(bars: DailyBar[], price: number | null = null): 
 
   return { high52w, low52w, volume, avgVolume };
 }
+
+/**
+ * One plain line for the brief's footer saying how much saved history the
+ * scoring had to work with. Without it, an empty daily_bars table looks the
+ * same as a quiet market: both give a brief full of HOLDs.
+ *
+ * `stored` is what barsForMany returned (symbols with at least
+ * MIN_VOLUME_SESSIONS bars), or null when the read itself failed.
+ */
+export function storedHistoryNote(
+  stored: Map<string, unknown[]> | null,
+  watchlistSize: number,
+): string {
+  if (stored == null) {
+    return "Saved price history: could not be read today, so volume and 52-week range came only from the live feed.";
+  }
+  if (stored.size === 0) {
+    return `Saved price history: none found for the ${watchlistSize} stocks scanned, so volume and 52-week range came only from the live feed.`;
+  }
+  let maxDays = 0;
+  let yearReady = 0;
+  for (const bars of stored.values()) {
+    maxDays = Math.max(maxDays, bars.length);
+    if (bars.length >= MIN_YEAR_SESSIONS) yearReady++;
+  }
+  const dayWord = maxDays === 1 ? "day" : "days";
+  const yearPart = yearReady > 0
+    ? `${yearReady} ${yearReady === 1 ? "has" : "have"} enough for a 52-week range.`
+    : `a 52-week range needs ${MIN_YEAR_SESSIONS}.`;
+  return `Saved price history: ${stored.size} of ${watchlistSize} stocks, up to ${maxDays} ${dayWord}; ${yearPart}`;
+}

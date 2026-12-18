@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyFromBars, MIN_YEAR_SESSIONS } from "../briefHistory";
+import { historyFromBars, storedHistoryNote, MIN_YEAR_SESSIONS } from "../briefHistory";
 import { smartMoneyScore } from "../smartMoney";
 import type { DailyBar } from "../polygonBars";
 
@@ -55,5 +55,35 @@ describe("historyFromBars", () => {
     const h = historyFromBars(bars(4));
     expect(h.volume).toBeNull();
     expect(h.avgVolume).toBeNull();
+  });
+});
+
+describe("storedHistoryNote", () => {
+  it("says when the saved history could not be read", () => {
+    expect(storedHistoryNote(null, 20)).toMatch(/could not be read today/);
+  });
+
+  it("says when there is no saved history at all", () => {
+    expect(storedHistoryNote(new Map(), 20)).toMatch(/none found for the 20 stocks/);
+  });
+
+  it("counts stocks and the longest history, and names the 52-week threshold", () => {
+    const stored = new Map<string, unknown[]>([
+      ["AAPL", new Array(47).fill(0)],
+      ["MSFT", new Array(30).fill(0)],
+    ]);
+    expect(storedHistoryNote(stored, 20)).toBe(
+      "Saved price history: 2 of 20 stocks, up to 47 days; a 52-week range needs 200.",
+    );
+  });
+
+  it("counts the stocks that have enough for a 52-week range", () => {
+    const stored = new Map<string, unknown[]>([
+      ["AAPL", new Array(250).fill(0)],
+      ["MSFT", new Array(30).fill(0)],
+    ]);
+    expect(storedHistoryNote(stored, 20)).toBe(
+      "Saved price history: 2 of 20 stocks, up to 250 days; 1 has enough for a 52-week range.",
+    );
   });
 });
