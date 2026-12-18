@@ -16,7 +16,12 @@ import { analyzeLiveSymbol, loadEarnings } from "./service";
 import { cboeBlocked, resetCboe } from "./payload";
 import type { EarningsCalendar } from "./payload";
 import type { StoredAnalysis } from "./display";
-import { buildUniverse } from "./universe";
+import { buildUniverse, loadOptionableSymbols } from "./universe";
+import { UNIVERSE as POPULAR } from "@/app/api/market/options-scan/route";
+import { readMarketRun, runMarketScan, type MarketRun } from "@/app/lib/marketScan/store";
+import { barsForMany } from "@/app/lib/barsStore";
+import { historyIsCurrent, planOptionsPass } from "@/app/lib/marketScan/score";
+import type { DailyBar } from "./payload";
 import { POLICY_VERSION } from "./policy";
 import { RULES_VERSION } from "./rules";
 
@@ -30,6 +35,10 @@ export type ScanState = {
   finished_at: string | null;
   total: number;          // every optionable symbol
   thin: number;           // answered by the first check (shares barely trade)
+  /** Set aside because the whole-market scan ranked them below the top names (0 or absent without it). */
+  ranked?: number;
+  /** The whole-market scan this pass took its list from, if any. */
+  market_run?: string | null;
   deep: string[];         // checked fully, in order
   offset: number;         // next index into deep
   checked: number;        // fully analyzed so far
@@ -95,13 +104,28 @@ export function isRunning(s: ScanState | null): boolean {
 
 // ── Starting a pass ─────────────────────────────────────────────────────────
 
+/** A whole-market scan from the last few minutes, run now if there isn't one. */
+const MARKET_RUN_FRESH_MS = 15 * 60_000;
+async function freshMarketRun(): Promise<MarketRun | null> {
+  const run = await readMarketRun().catch(() => null);
+  if (run && run.run_date === etTradingDate() && Date.now() - Date.parse(run.as_of) < MARKET_RUN_FRESH_MS && run.top_options.length) return run;
+  try { return await runMarketScan(); }
+  catch (err) { console.error("[options-scan] whole-market scan failed, falling back to the full list:", err instanceof Error ? err.message : err); return null; }
+}
+
 export async function startScan(actor: string): Promise<ScanState> {
-  const [u, earnings] = await Promise.all([buildUniverse(), loadEarnings()]);
+  const [run, earnings] = await Promise.all([freshMarketRun(), loadEarnings()]);
   const now = new Date().toISOString();
-  const s: ScanState = {
-    run_id: `scan-${Date.now().toString(36)}`, run_date: etTradingDate(), started_at: now, updated_at: now, finished_at: null,
-    total: u.deep.length + u.thin.length, thin: u.thin.length, deep: u.deep, offset: 0, checked: 0, unavailable: 0, earnings,
-  };
+  const base = { run_id: `scan-${Date.now().toString(36)}`, run_date: etTradingDate(), started_at: now, updated_at: now, finished_at: null, offset: 0, checked: 0, unavailable: 0, earnings };
+  let s: ScanState;
+  if (run) {
+    const optionable = await loadOptionableSymbols();
+    const plan = planOptionsPass(run.top_options, optionable.length, POPULAR);
+    s = { ...base, total: Math.max(optionable.length, plan.deep.length), thin: 0, ranked: plan.ranked, deep: plan.deep, market_run: run.run_id };
+  } else {
+    const u = await buildUniverse();
+    s = { ...base, total: u.deep.length + u.thin.length, thin: u.thin.length, ranked: 0, deep: u.deep, market_run: null };
+  }
   await saveScanState(s, actor);
   const db = tryDb();
   if (db) {
@@ -135,6 +159,22 @@ async function ivHistoryFor(db: Db | null, symbols: string[], today: string): Pr
     map.set(r.symbol as string, list);
   }
   return map;
+}
+
+/**
+ * Stored daily history for a few symbols, when it reaches the last completed
+ * session; those names skip the per-symbol Yahoo call. Empty map without a
+ * database or when the store is behind.
+ */
+async function storedBarsFor(symbols: string[], today: string): Promise<Map<string, DailyBar[]>> {
+  try {
+    const map = await barsForMany(symbols, 60);
+    for (const [sym, bars] of [...map]) {
+      const last = bars.at(-1)?.date;
+      if (!last || !historyIsCurrent(last, today)) map.delete(sym);
+    }
+    return map;
+  } catch { return new Map(); }
 }
 
 async function saveRows(db: Db | null, rows: Row[], ivRows: { symbol: string; as_of_date: string; atm_iv: number }[], actor: string) {
@@ -172,7 +212,7 @@ export async function runChunk(runId: string, budgetMs: number, actor: string): 
       continue;
     }
     const slice = s.deep.slice(s.offset, s.offset + CONCURRENCY * 4);
-    const iv = await ivHistoryFor(db, slice, today);
+    const [iv, stored] = await Promise.all([ivHistoryFor(db, slice, today), storedBarsFor(slice, today)]);
     const rows: Row[] = [];
     const ivRows: { symbol: string; as_of_date: string; atm_iv: number }[] = [];
     const skipped: string[] = [];
@@ -184,7 +224,7 @@ export async function runChunk(runId: string, budgetMs: number, actor: string): 
           // CBOE pushed back, or the chunk's time is nearly used up: leave the
           // name for the next chunk rather than run past the function's limit.
           if (cboeBlocked() || Date.now() > deadline - 8_000) { skipped.push(sym); continue; }
-          const r = await analyzeLiveSymbol(sym, s.earnings, iv.get(sym) ?? []);
+          const r = await analyzeLiveSymbol(sym, s.earnings, iv.get(sym) ?? [], stored.get(sym) ?? null);
           if (!r) { s.unavailable++; continue; }
           rows.push(slim({ ...r.row, run_date: today }));
           if (r.atmIv !== null) ivRows.push({ symbol: sym, as_of_date: today, atm_iv: r.atmIv });
@@ -250,12 +290,12 @@ export async function recheckSymbols(symbols: string[], actor: string): Promise<
   const earnings = s?.earnings ?? await loadEarnings();
   const db = tryDb();
   const today = etTradingDate();
-  const iv = await ivHistoryFor(db, symbols, today);
+  const [iv, stored] = await Promise.all([ivHistoryFor(db, symbols, today), storedBarsFor(symbols, today)]);
   const rows: Row[] = [];
   for (const sym of symbols) {
     if (cboeBlocked()) break;
     try {
-      const r = await analyzeLiveSymbol(sym, earnings, iv.get(sym) ?? []);
+      const r = await analyzeLiveSymbol(sym, earnings, iv.get(sym) ?? [], stored.get(sym) ?? null);
       if (r) rows.push(slim({ ...r.row, run_date: today }));
     } catch { /* keep the old row */ }
   }

@@ -144,6 +144,40 @@ export const MIGRATIONS: Migration[] = [
         on value_screen (screened_at);
     `,
   },
+  {
+    // The whole-market scan (marketScan/store.ts): one row per US stock, the
+    // latest scan replacing the last, plus a reserved "__RUN__" row holding
+    // the run's summary. `detail` is the full scored row; the other columns
+    // exist so the leaders and the options pass can filter and sort in SQL.
+    name: "market_scan",
+    sql: `
+      create table if not exists market_scan (
+        symbol      text primary key,
+        run_id      text not null,
+        as_of       timestamptz not null,
+        freshness   text,
+        signal      text,
+        score       numeric,
+        optionable  boolean not null default false,
+        change_pct  numeric,
+        price       numeric,
+        volume      bigint,
+        detail      jsonb not null
+      );
+      -- Every table here is read and written only with the server key, which
+      -- skips row security; on, with no policies, keeps the public key out.
+      alter table market_scan enable row level security;
+    `,
+  },
+  {
+    name: "market_scan_indexes",
+    sql: `
+      create index if not exists market_scan_signal_score_idx
+        on market_scan (signal, score);
+      create index if not exists market_scan_as_of_idx
+        on market_scan (as_of);
+    `,
+  },
 ];
 
 /**

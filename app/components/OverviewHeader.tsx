@@ -128,6 +128,7 @@ export default function OverviewHeader({ options, watchCount, watchSignals, pape
   const whyFootnote = scan
     ? [
         scan.thin > 0 ? `${scan.thin.toLocaleString("en-US")} ${plural(scan.thin, "name")} were too thinly traded to check.` : null,
+        (scan.ranked ?? 0) > 0 ? `${scan.ranked.toLocaleString("en-US")} ranked below today's strongest names in the whole-market scan.` : null,
         scan.deep > 0 ? `${scan.deep.toLocaleString("en-US")} got a full option-chain review.` : null,
         scan.unavailable > 0 ? `${scan.unavailable.toLocaleString("en-US")} could not be reached.` : null,
       ].filter(Boolean).join(" ")
