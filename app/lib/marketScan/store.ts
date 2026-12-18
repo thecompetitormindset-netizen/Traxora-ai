@@ -148,9 +148,14 @@ async function doRun(): Promise<MarketRun> {
   // Loaded here, not at the top: universe.ts pulls in route modules (auth),
   // which the pure parts of this file and their tests don't need.
   const { loadOptionableSymbols } = await import("../optionsAnalysis/universe");
-  const [nasdaq, optionable, stats] = await Promise.all([fetchNasdaqStocks(), loadOptionableSymbols(), loadBarStats()]);
+  // Nasdaq's list first, on its own: on the live site it timed out twice
+  // while the history query ran beside it (Dec 18), though it answered in
+  // seconds from a preview with no database. The history read follows.
+  const [nasdaq, optionable] = await Promise.all([fetchNasdaqStocks(), loadOptionableSymbols()]);
+  const statsStarted = Date.now();
+  const stats = await loadBarStats();
   const sources: SourceReport[] = [nasdaq.report];
-  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail });
+  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail, ms: Date.now() - statsStarted });
   let alpaca = new Map<string, AlpacaSnap>();
   if (cfg) {
     const symbols = [...new Set([...nasdaq.rows.map(r => r.symbol), ...(stats.map?.keys() ?? [])])];
