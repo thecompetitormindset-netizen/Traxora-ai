@@ -108,7 +108,9 @@ export function assembleRun(input: {
   const today = etTradingDate(input.now);
   const ctx = { now: input.now, today, maxAgeSeconds: OPTIONS_RULES.freshness.max_underlying_age_seconds, optionable: input.optionable };
   const byNasdaq = new Map(input.nasdaq.map(r => [r.symbol, r]));
-  const symbols = new Set<string>([...byNasdaq.keys(), ...input.alpaca.keys()]);
+  // Every stock any source knows: stored history covers the liquid market
+  // even when Nasdaq's list doesn't answer.
+  const symbols = new Set<string>([...byNasdaq.keys(), ...input.alpaca.keys(), ...input.stats.keys()]);
   const rows: MarketScanRow[] = [];
   for (const s of symbols) rows.push(scoreStock(byNasdaq.get(s) ?? null, input.alpaca.get(s) ?? null, input.stats.get(s) ?? null, ctx, s));
   const c = { total: rows.length, fresh: 0, prior_close: 0, untimed: 0, stale: 0, suspect: 0, no_price: 0, buy: 0, sell: 0, hold: 0, with_history: 0, options_eligible: 0 };
@@ -165,7 +167,7 @@ async function doRun(): Promise<MarketRun> {
   } else {
     sources.push({ name: "Alpaca snapshots", ok: false, rows: 0, detail: "No ALPACA_DATA_KEY_ID / ALPACA_DATA_SECRET_KEY set; prices carry no trade time" });
   }
-  if (!nasdaq.rows.length && !alpaca.size) throw new Error(`No market snapshot: ${sources.map(s => `${s.name}: ${s.detail ?? "ok"}`).join("; ")}`);
+  if (!nasdaq.rows.length && !alpaca.size && !stats.map?.size) throw new Error(`No market snapshot: ${sources.map(s => `${s.name}: ${s.detail ?? "ok"}`).join("; ")}`);
 
   const { run, rows } = assembleRun({
     nasdaq: nasdaq.rows, alpaca, stats: stats.map ?? new Map(), optionable: new Set(optionable),
