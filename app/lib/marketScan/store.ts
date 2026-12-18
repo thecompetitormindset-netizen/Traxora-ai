@@ -14,7 +14,6 @@ import { withPg, toIsoDate, PgUnavailable } from "../pgClient";
 import { etNaiveToIso, etTradingDate, nyseCalendar, nyseSessionStatus } from "../marketTime";
 import { isTradingDay } from "../tradingDays";
 import { OPTIONS_RULES } from "../optionsAnalysis/rules";
-import { loadOptionableSymbols } from "../optionsAnalysis/universe";
 import { alpacaConfig, fetchAlpacaSnapshots, fetchNasdaqStocks, type AlpacaSnap, type NasdaqRow, type SourceReport } from "./sources";
 import { scoreStock, topForOptions, optionsEligible, type BarStats, type MarketScanRow } from "./score";
 
@@ -146,6 +145,9 @@ export function runMarketScan(): Promise<MarketRun> {
 async function doRun(): Promise<MarketRun> {
   const startedMs = Date.now();
   const cfg = alpacaConfig();
+  // Loaded here, not at the top: universe.ts pulls in route modules (auth),
+  // which the pure parts of this file and their tests don't need.
+  const { loadOptionableSymbols } = await import("../optionsAnalysis/universe");
   const [nasdaq, optionable, stats] = await Promise.all([fetchNasdaqStocks(), loadOptionableSymbols(), loadBarStats()]);
   const sources: SourceReport[] = [nasdaq.report];
   sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail });
