@@ -3537,3 +3537,145 @@ button.an-row-link[aria-expanded="true"] .an-row-title { color: var(--accent); }
 .ch-thinking-text { margin-left: 0.4rem; font-size: 0.88rem; color: var(--text-muted); }
 @keyframes chBlink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ch-thinking i { animation: none; opacity: 0.6; } }
+
+
+/* ── Feel ────────────────────────────────────────────────────────────────────
+   How the app moves and what it sounds like, in one place.
+
+   Before this, every change was a cut: the asking line jumped from the middle
+   of the screen to the top in a single frame, answers appeared all at once,
+   and the only typeface was the one every Next.js site ships with. Nothing
+   here changes what is on a screen or where it ends up; it changes how it
+   gets there. Everything uses the theme's own colours, so all four themes
+   keep working, and all of it switches off for readers who ask their system
+   for less motion. */
+
+/* A voice, not a font stack. Only for the lines meant to be read as
+   something said — the front door's promise, an answer's title and the asking
+   line. Figures and body text stay in Geist. The selectors are specific
+   enough to win over monochrome.css, which sets every heading to Geist 500. */
+html[data-theme] :is(.lp2-head, .an-title),
+.sl-field {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.012em !important;
+}
+.lp2-head { font-size: clamp(2.35rem, 7vw, 4.6rem); line-height: 1.02; max-width: 18ch; }
+.lp2-head em { font-style: italic; color: var(--text-secondary); }
+.an-title { font-size: clamp(1.95rem, 4.8vw, 3.15rem); line-height: 1.05; }
+.sl-root:not(.has-answer) .sl-field { font-size: clamp(2.2rem, 8.5vw, 5.4rem); }
+.sl-root.has-answer .sl-field { font-size: clamp(1.3rem, 3.8vw, 1.75rem); }
+.sl-field::placeholder { font-style: italic; font-weight: 400; }
+
+/* The front door sits over the same market-coloured wash as the app. */
+.lp2 { position: relative; isolation: isolate; }
+.lp2-mid, .lp2-foot { position: relative; z-index: 1; }
+
+/* Arrival. Each part rises a few pixels into place, one after another,
+   instead of the whole screen appearing in one frame. */
+@keyframes txRise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes txFade { from { opacity: 0; } to { opacity: 1; } }
+
+.lp2-mid > * { animation: txRise 620ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.lp2-mid > :nth-child(2) { animation-delay: 70ms; }
+.lp2-mid > :nth-child(3) { animation-delay: 150ms; }
+.lp2-mid > :nth-child(4) { animation-delay: 230ms; }
+.lp2-mid > :nth-child(5) { animation-delay: 300ms; }
+.lp2-foot { animation: txFade 900ms ease 420ms both; }
+
+.sl-root:not(.has-answer) .sl-brand,
+.sl-root:not(.has-answer) .sl-field { animation: txRise 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-root:not(.has-answer) .sl-field { animation-delay: 60ms; }
+.sl-names .sl-name { animation: txRise 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sl-names .sl-name:nth-child(1) { animation-delay: 148ms; }
+.sl-names .sl-name:nth-child(2) { animation-delay: 176ms; }
+.sl-names .sl-name:nth-child(3) { animation-delay: 204ms; }
+.sl-names .sl-name:nth-child(4) { animation-delay: 232ms; }
+.sl-names .sl-name:nth-child(5) { animation-delay: 260ms; }
+.sl-names .sl-name:nth-child(6) { animation-delay: 288ms; }
+.sl-names .sl-name:nth-child(7) { animation-delay: 316ms; }
+.sl-names .sl-name:nth-child(8) { animation-delay: 344ms; }
+.sl-names .sl-name:nth-child(9) { animation-delay: 372ms; }
+.sl-names .sl-name:nth-child(10) { animation-delay: 400ms; }
+.sl-names .sl-name:nth-child(11) { animation-delay: 428ms; }
+.sl-names .sl-name:nth-child(12) { animation-delay: 456ms; }
+.sl-names .sl-name:nth-child(13) { animation-delay: 484ms; }
+.sl-names .sl-name:nth-child(14) { animation-delay: 512ms; }
+.sl-names .sl-name:nth-child(15) { animation-delay: 540ms; }
+
+/* An answer builds in reading order: title, sentence, figures, list. */
+.an-wrap:not([aria-busy]) > * { animation: txRise 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.an-wrap:not([aria-busy]) > :nth-child(1) { animation-delay: 0ms; }
+.an-wrap:not([aria-busy]) > :nth-child(2) { animation-delay: 55ms; }
+.an-wrap:not([aria-busy]) > :nth-child(3) { animation-delay: 110ms; }
+.an-wrap:not([aria-busy]) > :nth-child(4) { animation-delay: 165ms; }
+.an-wrap:not([aria-busy]) > :nth-child(5) { animation-delay: 220ms; }
+.an-wrap:not([aria-busy]) > :nth-child(6) { animation-delay: 275ms; }
+.an-wrap:not([aria-busy]) > :nth-child(7) { animation-delay: 330ms; }
+.an-wrap:not([aria-busy]) > :nth-child(8) { animation-delay: 385ms; }
+.an-rows > .an-row { animation: txRise 460ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.an-rows > .an-row:nth-child(1) { animation-delay: 180ms; }
+.an-rows > .an-row:nth-child(2) { animation-delay: 215ms; }
+.an-rows > .an-row:nth-child(3) { animation-delay: 250ms; }
+.an-rows > .an-row:nth-child(4) { animation-delay: 285ms; }
+.an-rows > .an-row:nth-child(5) { animation-delay: 320ms; }
+.an-rows > .an-row:nth-child(6) { animation-delay: 355ms; }
+.an-rows > .an-row:nth-child(7) { animation-delay: 390ms; }
+.an-rows > .an-row:nth-child(8) { animation-delay: 425ms; }
+.an-rows > .an-row:nth-child(9) { animation-delay: 460ms; }
+.an-rows > .an-row:nth-child(10) { animation-delay: 495ms; }
+.an-wrap[aria-busy] { animation: txFade 240ms ease both; }
+
+/* Results while typing, and each new turn of a conversation, settle in. */
+.sl-hit { animation: txFade 160ms ease both; }
+.ch-turn { animation: txRise 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* The line moves rather than jumps.
+   The workspace changes shape inside a view transition (see morph() in
+   app/workspace/page.tsx); naming the line lets the browser glide it from the
+   middle of the screen to its new place while the rest cross-fades. */
+.sl-field { view-transition-name: sl-field; }
+::view-transition-group(sl-field) { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 260ms; }
+/* Pages that load in full (a fresh tab, a refresh) cross-fade too, in the
+   browsers that support it. */
+@view-transition { navigation: auto; }
+
+/* Hover that says "this is pressable" in a theme where the accent is nearly
+   black: a line drawn under the name, and figures that lift a little. */
+.sl-name { position: relative; }
+.sl-name::after {
+  content: "";
+  position: absolute;
+  left: 0.1rem; right: 0.1rem; bottom: 0.1rem;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sl-name:hover::after, .sl-name:focus-visible::after { transform: scaleX(1); }
+
+.an-stat:not(.is-lead) { transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease; }
+.an-stat:not(.is-lead):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -22px color-mix(in srgb, var(--text-primary) 55%, transparent);
+}
+.an-row-title { transition: color 140ms ease; }
+
+.lp2-go { transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease; }
+.lp2-go:active { transform: translateY(0) scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp2-mid > *, .lp2-foot,
+  .sl-root:not(.has-answer) .sl-brand, .sl-root:not(.has-answer) .sl-field,
+  .sl-names .sl-name, .an-wrap > *, .an-wrap[aria-busy], .an-rows > .an-row,
+  .sl-hit, .ch-turn { animation: none !important; }
+  .sl-field { view-transition-name: none; }
+  .sl-name::after { transition: none; }
+  .an-stat:not(.is-lead), .an-stat:not(.is-lead):hover { transition: none; transform: none; }
+  .lp2-go:active { transform: none; }
+}

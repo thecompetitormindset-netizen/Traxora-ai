@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useRouter } from "next/navigation";
 import PaywallGuard from "@/app/components/PaywallGuard";
 import { AnswerView } from "./Answer";
 import { ChatView } from "./Chat";
@@ -64,6 +66,30 @@ type Choice =
 
 const COULD_BE_SYMBOL = /^[A-Za-z0-9.-]{1,12}$/;
 
+/**
+ * Change the page's shape as one movement rather than a jump.
+ *
+ * Asking the first question moves the line from the middle of the screen to
+ * the top (or, in a conversation, to the foot). That used to happen in a
+ * single frame, so the text you had just typed vanished from under your eyes
+ * and reappeared somewhere else. Where the browser can, the line now glides
+ * to its new place and the rest of the screen cross-fades. Where it cannot,
+ * or the reader has asked for less motion, the change is instant as before.
+ */
+function morph(update: () => void): Promise<void> {
+  const doc = typeof document === "undefined" ? null
+    : document as Document & {
+        startViewTransition?: (cb: () => void) => { updateCallbackDone: Promise<void> };
+      };
+  const still = typeof window !== "undefined"
+    && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!doc?.startViewTransition || still) { update(); return Promise.resolve(); }
+  // Resolves once the new state is on screen, so whoever called this can
+  // start fetching knowing the screen has already changed. Without that, a
+  // fast answer could land before the change and be cleared by it.
+  return doc.startViewTransition(() => flushSync(update)).updateCallbackDone.catch(() => undefined);
+}
+
 function subsequence(text: string, q: string): boolean {
   let i = 0;
   for (const ch of text) { if (ch === q[i]) i++; if (i === q.length) return true; }
@@ -96,6 +122,7 @@ export default function SpotlightPage() {
   /** What has been asked and answered, so a follow-up has context. */
   const [talk, setTalk] = useState<build.Turn[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
 
   useEffect(() => {
     document.body.classList.add("no-rail");
@@ -157,18 +184,27 @@ export default function SpotlightPage() {
    * screen, so clearing first is right — a stale answer under a spinner
    * reads as the answer to the question you just asked.
    */
-  const show = useCallback(async (make: () => Promise<Answer>, keep = false) => {
-    setBusy(true);
-    if (!keep) setAnswer(null);
+  const show = useCallback(async (
+    make: () => Promise<Answer>,
+    keep = false,
+    before?: () => void,
+    animate = false,
+  ) => {
+    const start = () => { before?.(); setBusy(true); if (!keep) setAnswer(null); };
+    if (animate) await morph(start); else start();
     try { setAnswer(await make()); }
     catch (e) { setAnswer({ title: "That did not work", failure: (e as Error).message }); }
     finally { setBusy(false); }
   }, []);
 
   const choose = useCallback((c: Choice) => {
-    const typed = query.trim();
-    setQuery("");
-    setCursor(0);
+    // Whether this changes the page's shape: the first answer moves the line
+    // to the top, and the first question of a conversation moves it to the
+    // foot. Later answers replace what is under the line and need no
+    // movement.
+    const reshapes = !(answer || busy) || (c.kind === "ask" && talk.length === 0);
+    const clear = () => { setQuery(""); setCursor(0); };
+
     if (c.kind === "ask") {
       // The history the builder needs is the thread BEFORE this question; it
       // appends the new one itself. Captured first, because the next line
@@ -178,28 +214,31 @@ export default function SpotlightPage() {
       // above it stays where it was. Waiting for the reply to arrive before
       // showing either is what made asking a follow-up feel like starting
       // over.
-      setTalk([...prior, { role: "user", content: c.text }]);
+      const send = () => { clear(); setTalk([...prior, { role: "user", content: c.text }]); };
       void show(async () => {
         const a = await build.question(c.text, prior);
         // Replace the optimistic thread with the one the answer came back
         // with, so the next question carries exactly what is on screen.
         if (a.conversation && !a.failure) setTalk(a.conversation.slice(-12));
         return a;
-      }, true);
+      }, true, send, reshapes);
       return;
     }
-    if (c.kind === "symbol") { void show(() => build.company(c.hit.symbol, c.hit.name)); return; }
-    if (c.intent.kind === "tool") { window.location.href = c.intent.href; return; }
+    if (c.kind === "symbol") { void show(() => build.company(c.hit.symbol, c.hit.name), false, clear, reshapes); return; }
+    // A tool opens its own page. In the app, not as a full reload: the page
+    // used to go blank and rebuild everything, fonts and all, on every tap.
+    if (c.intent.kind === "tool") { router.push(c.intent.href); return; }
     const run = c.intent.run;
-    void show(() => run());
-    void typed;
-  }, [show, query, talk]);
+    void show(() => run(), false, clear, reshapes);
+  }, [show, talk, answer, busy, router]);
 
   const back = useCallback(() => {
-    setAnswer(null);
-    setQuery("");
-    setCursor(0);
-    setTalk([]);
+    void morph(() => {
+      setAnswer(null);
+      setQuery("");
+      setCursor(0);
+      setTalk([]);
+    });
   }, []);
 
   // Typing anywhere searches — except where the keystroke belongs to a field.
@@ -298,7 +337,13 @@ export default function SpotlightPage() {
           ) : !answer && !busy ? (
             <div className="sl-names">
               {INTENTS.map(i => (
-                <button key={i.id} className="sl-name" onClick={() => choose({ kind: "intent", intent: i })}>
+                <button
+                  key={i.id} className="sl-name"
+                  onClick={() => choose({ kind: "intent", intent: i })}
+                  // A tool's page is fetched while the pointer is on its name,
+                  // so the tap lands on something already loaded.
+                  onPointerEnter={i.kind === "tool" ? () => router.prefetch(i.href) : undefined}
+                >
                   {i.label}
                 </button>
               ))}
