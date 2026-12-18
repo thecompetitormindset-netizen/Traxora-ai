@@ -135,23 +135,33 @@ export function parseAlpacaSnapshots(json: unknown): Map<string, AlpacaSnap> {
 
 // ── Fetching ────────────────────────────────────────────────────────────────
 
-export type SourceReport = { name: string; ok: boolean; rows: number; detail: string | null };
+export type SourceReport = { name: string; ok: boolean; rows: number; detail: string | null; ms?: number };
 
-/** Every US-listed stock from Nasdaq's screener, in one request. */
-export async function fetchNasdaqStocks(): Promise<{ rows: NasdaqRow[]; report: SourceReport }> {
+/**
+ * Every US-listed stock from Nasdaq's screener, in one request, with one
+ * retry. The list is about 7,000 rows and has been slow to answer at times,
+ * so each try gets its own generous time limit.
+ */
+export async function fetchNasdaqStocks(timeoutMs = 25_000, tries = 2): Promise<{ rows: NasdaqRow[]; report: SourceReport }> {
   const name = "Nasdaq stock screener";
-  try {
-    const r = await fetch("https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&download=true", {
-      cache: "no-store",
-      headers: { "User-Agent": UA, Accept: "application/json", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!r.ok) return { rows: [], report: { name, ok: false, rows: 0, detail: `HTTP ${r.status}` } };
-    const rows = parseNasdaqScreener(await r.json());
-    return { rows, report: { name, ok: rows.length > 1000, rows: rows.length, detail: rows.length > 1000 ? null : "too few rows" } };
-  } catch (err) {
-    return { rows: [], report: { name, ok: false, rows: 0, detail: err instanceof Error ? err.message.slice(0, 120) : "failed" } };
+  const started = Date.now();
+  let detail = "failed";
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    try {
+      const r = await fetch("https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=10000&download=true", {
+        cache: "no-store",
+        headers: { "User-Agent": UA, Accept: "application/json", Origin: "https://www.nasdaq.com", Referer: "https://www.nasdaq.com/" },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!r.ok) { detail = `HTTP ${r.status}`; continue; }
+      const rows = parseNasdaqScreener(await r.json());
+      if (rows.length > 1000) return { rows, report: { name, ok: true, rows: rows.length, detail: attempt > 1 ? `answered on try ${attempt}` : null, ms: Date.now() - started } };
+      detail = `only ${rows.length} rows`;
+    } catch (err) {
+      detail = err instanceof Error ? err.message.slice(0, 120) : "failed";
+    }
   }
+  return { rows: [], report: { name, ok: false, rows: 0, detail: `${detail} (${tries} tries)`, ms: Date.now() - started } };
 }
 
 export type AlpacaConfig = { keyId: string; secret: string; feed: string };
