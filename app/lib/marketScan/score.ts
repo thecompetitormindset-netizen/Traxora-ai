@@ -40,6 +40,8 @@ export type MarketScanRow = {
   prev_close: number | null;
   change_pct: number | null;
   volume: number | null;
+  /** Volume used to judge whether options are worth checking: today's, else the last stored session's. */
+  liquidity_volume: number | null;
   avg_volume: number | null;
   rel_volume: number | null;
   high52: number | null;
@@ -134,7 +136,12 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
     price = n!.price; source = "Nasdaq list (no trade time)"; freshness = "UNTIMED";
   } else if (positive(a?.price)) {
     price = a!.price; priceTime = a!.tradeTime; source = "Alpaca (IEX trade)"; freshness = "STALE";
+  } else if (positive(lastClose)) {
+    // Neither live source answered for this stock: score the last completed
+    // session from Traxora's own stored bars (Polygon's daily data).
+    price = lastClose; source = "Stored daily bars (last session's close)"; freshness = "PRIOR_CLOSE";
   }
+  const fromStore = source === "Stored daily bars (last session's close)";
 
   // History as seen from the price's own session: a prior-close row is
   // yesterday, so its "previous close" and 5-day base sit one session back.
@@ -152,7 +159,12 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   const avgVolume = hist && hist.volumes.length >= 5
     ? hist.volumes.slice(0, 20).reduce((s, v) => s + v, 0) / Math.min(hist.volumes.length, 20)
     : null;
-  const volume = n?.volume ?? null; // consolidated; IEX volume is not the market's
+  // Consolidated volume only: IEX volume is not the market's. A row priced
+  // from the store carries that session's stored volume.
+  const volume = n?.volume ?? (fromStore ? completed?.volumes[0] ?? null : null);
+  // For choosing which option chains to fetch, the last session's stored
+  // volume stands in when no live volume came back.
+  const liquidityVolume = volume ?? completed?.volumes[0] ?? null;
   const base5 = hist?.closes[4];
   const trend5d = price !== null && positive(base5) ? ((price - base5) / base5) * 100 : null;
 
@@ -160,7 +172,7 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   const row: MarketScanRow = {
     symbol, name: n?.name ?? null,
     price: round(price, 4), prev_close: round(prevClose, 4), change_pct: null,
-    volume, avg_volume: round(avgVolume, 0), rel_volume: volume !== null && positive(avgVolume) ? round(volume / avgVolume) : null,
+    volume, liquidity_volume: liquidityVolume, avg_volume: round(avgVolume, 0), rel_volume: volume !== null && positive(avgVolume) ? round(volume / avgVolume) : null,
     high52: stats?.high52 ?? null, low52: stats?.low52 ?? null, trend5d: round(trend5d),
     price_time: priceTime, price_age_seconds: priceTime ? Math.round((nowMs - Date.parse(priceTime)) / 1000) : null,
     price_source: source, freshness,
@@ -204,7 +216,7 @@ export const OPTIONS_MIN_VOLUME = 250_000;
 
 export function optionsEligible(r: MarketScanRow): boolean {
   return r.optionable && r.score !== null && r.freshness !== "SUSPECT" && r.freshness !== "NO_PRICE"
-    && (r.price ?? 0) >= OPTIONS_MIN_PRICE && (r.volume ?? 0) >= OPTIONS_MIN_VOLUME;
+    && (r.price ?? 0) >= OPTIONS_MIN_PRICE && (r.volume ?? r.liquidity_volume ?? 0) >= OPTIONS_MIN_VOLUME;
 }
 
 /**
@@ -217,7 +229,7 @@ export function topForOptions(rows: MarketScanRow[], limit: number): string[] {
   return rows.filter(optionsEligible)
     .sort((x, y) => strength(y) - strength(x)
       || Math.abs(y.score ?? 0) - Math.abs(x.score ?? 0)
-      || (y.price ?? 0) * (y.volume ?? 0) - (x.price ?? 0) * (x.volume ?? 0))
+      || (y.price ?? 0) * (y.volume ?? y.liquidity_volume ?? 0) - (x.price ?? 0) * (x.volume ?? x.liquidity_volume ?? 0))
     .slice(0, limit)
     .map(r => r.symbol);
 }

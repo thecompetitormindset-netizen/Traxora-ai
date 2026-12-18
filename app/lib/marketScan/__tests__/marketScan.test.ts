@@ -204,6 +204,29 @@ describe("chat facts", () => {
   });
 });
 
+describe("when no live source answers", () => {
+  it("scores the last stored session from Traxora's own bars", () => {
+    const r = scoreStock(null, null, risingStats(), ctx, "NVDA");
+    expect(r).toMatchObject({ freshness: "PRIOR_CLOSE", price: 267, prev_close: 266.5, volume: 20_000_000, price_source: "Stored daily bars (last session's close)" });
+    expect(r.rel_volume).toBe(1);
+    expect(r.signal).not.toBeNull();
+    expect(optionsEligible(r)).toBe(true);
+  });
+
+  it("uses the last session's volume to pick chains when a timed price has no volume", () => {
+    const r = scoreStock(null, { price: 268, tradeTime: "2026-12-17T18:55:00Z", open: 267, high: 269, low: 266, feedVolume: 5e4, barDate: TODAY, prevClose: 267 }, risingStats(), ctx, "NVDA");
+    expect(r).toMatchObject({ freshness: "FRESH", volume: null, liquidity_volume: 20_000_000, rel_volume: null });
+    expect(optionsEligible(r)).toBe(true);
+  });
+
+  it("still runs a scan from stored history alone", () => {
+    const { run, rows } = assembleRun({ nasdaq: [], alpaca: new Map(), stats: new Map([["NVDA", risingStats()]]), optionable: ctx.optionable, now: NOW, sources: [], startedMs: NOW.getTime() });
+    expect(rows).toHaveLength(1);
+    expect(run.counts).toMatchObject({ total: 1, prior_close: 1 });
+    expect(run.top_options).toEqual(["NVDA"]);
+  });
+});
+
 describe("closed-market refresh", () => {
   it("wants one scan after each close and none before the open", async () => {
     const { lastSessionClose } = await import("../store");
