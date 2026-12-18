@@ -12,7 +12,7 @@ export const maxDuration = 60;
 import { viewer } from "@/app/lib/viewer";
 import { supabaseAdmin } from "@/app/lib/supabase";
 import { UNIVERSE } from "@/app/api/market/options-scan/route";
-import { etTradingDate, nyseSessionStatus, type SessionStatus } from "@/app/lib/marketTime";
+import { etTradingDate, nyseSessionStatus, scanWarm, type SessionStatus } from "@/app/lib/marketTime";
 import { checkRateLimit } from "@/app/lib/rateLimit";
 import { toDisplay, toResearch, type DisplayAnalysis, type ResearchDetail, type StoredAnalysis } from "@/app/lib/optionsAnalysis/display";
 import { SYMBOL_PATTERN, analyzeLiveSymbol, loadEarnings } from "@/app/lib/optionsAnalysis/service";
@@ -21,6 +21,7 @@ import { RULES_VERSION } from "@/app/lib/optionsAnalysis/rules";
 import { after } from "next/server";
 import { STATE_SYMBOL, getScanState, isRunning, lastScanError, readCandidates, readSummaries, recheckSymbols, type ScanState } from "@/app/lib/optionsAnalysis/scan";
 import { buildUniverse } from "@/app/lib/optionsAnalysis/universe";
+import { pickRechecks } from "@/app/lib/optionsAnalysis/recheck";
 import { plainReason } from "@/app/components/fieldnotes/uiState";
 
 const REFRESH_WHILE_OPEN_MS   = 5 * 60 * 1000;
@@ -78,9 +79,10 @@ function kickScan(origin: string, by: string, run?: string) {
 
 /** What the scan needs now: a new pass, resuming a stopped one, or nothing. */
 function scanAction(s: ScanState | null): "start" | "resume" | null {
-  // While the market is closed every full check fails on stale prices, so
-  // passes only run during the session (the daily cron starts one at 10:00 ET).
-  if (nyseSessionStatus().status !== "OPEN") return null;
+  // While the market is closed, or in the first minutes after the open while
+  // the 15-minute-delayed quotes still show yesterday, every full check fails
+  // on stale prices, so passes only start once the quotes have caught up.
+  if (!scanWarm()) return null;
   if (!s) return "start";
   if (isRunning(s)) return null;
   if (!s.finished_at) return "resume"; // stopped part-way: carry on from where it stopped
@@ -121,11 +123,13 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
   const now = new Date();
   const open = nyseSessionStatus(now).status === "OPEN";
   const shown = candidates.map(r => toDisplay(r, now));
-  // Ideas age out quickly on delayed quotes: re-check expired ones in the background.
+  // Ideas age out quickly on delayed quotes: re-check expired ones in the
+  // background, and popular names whose last check hit an old stock price.
   const expired = shown.filter(d => d.status === "STALE_CANDIDATE").map(d => d.symbol);
-  if (open && expired.length && Date.now() - lastRecheckAt > RECHECK_COOLDOWN_MS) {
+  const recheck = scanWarm(now) ? pickRechecks(expired, summaries, UNIVERSE, RECHECK_MAX) : [];
+  if (open && recheck.length && Date.now() - lastRecheckAt > RECHECK_COOLDOWN_MS) {
     lastRecheckAt = Date.now();
-    after(() => recheckSymbols(expired.slice(0, RECHECK_MAX), "recheck").catch(err => console.error("[options-analysis] recheck failed:", err)));
+    after(() => recheckSymbols(recheck, "recheck").catch(err => console.error("[options-analysis] recheck failed:", err)));
   }
   const counts = new Map<string, number>();
   for (const x of summaries) {

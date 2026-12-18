@@ -68,6 +68,9 @@ export async function loadLiquidity(): Promise<Map<string, { price: number | nul
     if (s) map.set(s, { price: num(r.lastsale ?? r.lastSalePrice), volume: num(r.volume) });
   }
   if (map.size > 1000) volCache = { at: Date.now(), map };
+  // Without this list nothing can be set aside as barely traded, so the pass
+  // checks every optionable name in full and takes most of the day.
+  else console.warn(`[options-scan] Nasdaq liquidity list came back with ${map.size} rows (stocks ${stocks.length}, ETFs ${etfs.length}); thin names won't be skipped`);
   return map;
 }
 
