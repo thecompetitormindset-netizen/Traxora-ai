@@ -71,6 +71,30 @@ function nearestAbove(levels: { price: number }[] | null, price: number): number
 
 type Plan = { target: number | null; lower: number | null; upper: number | null };
 
+// Every supplied level in the direction of the thesis, nearest first. A debit
+// structure may aim past the nearest one when its breakeven sits beyond it.
+function directionalTargets(input: AnalysisInput, dir: Dir, price: number): number[] {
+  if (dir === "BULLISH") return [...new Set((input.levels.resistance ?? []).map(l => l.price).filter(p => p > price))].sort((a, b) => a - b);
+  if (dir === "BEARISH") return [...new Set((input.levels.support ?? []).map(l => l.price).filter(p => p < price))].sort((a, b) => b - a);
+  return [];
+}
+
+// Natural-fill breakeven (pay the ask, receive the bid) of a debit directional
+// structure, the same basis the application prices on. Null for other
+// structures or when a quote is missing.
+function debitBreakeven(pick: Pick): number | null {
+  if (!DEBIT_SPREADS.has(pick.strategy) && !LONG_PREMIUM_SINGLE.has(pick.strategy)) return null;
+  const long = pick.legs.find(l => l.action === "BUY")?.c;
+  const short = pick.legs.find(l => l.action === "SELL")?.c;
+  if (!long || long.ask === null || (short && short.bid === null)) return null;
+  const debit = long.ask - (short ? short.bid! : 0);
+  return long.type === "CALL" ? long.strike + debit : long.strike - debit;
+}
+
+function targetClearsBreakeven(dir: Dir, target: number, breakeven: number): boolean {
+  return dir === "BULLISH" ? target > breakeven : dir === "BEARISH" ? target < breakeven : true;
+}
+
 function planLevels(input: AnalysisInput, dir: Dir, price: number): Plan {
   const support = nearestBelow(input.levels.support, price);
   const resistance = nearestAbove(input.levels.resistance, price);
@@ -174,6 +198,7 @@ type Failure = { gate: NoTradeCodeName; detail: string; item?: Item };
 
 type Evaluated = {
   pick: Pick;
+  target: number | null;
   failures: Failure[];
   checklist: Record<Item, ItemResult>;
   timeRule: TimeRule | null;
@@ -222,6 +247,13 @@ function evaluate(pick: Pick, input: AnalysisInput, rules: InputRules, plan: Pla
     const invalidation = STRATEGY_DIRECTION[strategy] === "BULLISH" ? plan.lower : plan.upper;
     if (invalidation === null) failures.push({ gate: "G7_EXIT", detail: "No supplied invalidation level on the correct side of price", item: "INVALIDATION" });
     if (plan.target === null) failures.push({ gate: "G7_EXIT", detail: "No supplied target level in the direction of the thesis", item: "TARGET" });
+    const breakeven = debitBreakeven(pick);
+    if (plan.target !== null && breakeven !== null && !targetClearsBreakeven(STRATEGY_DIRECTION[strategy] as Dir, plan.target, breakeven)) {
+      failures.push({
+        gate: "G7_EXIT", item: "TARGET",
+        detail: `Breakeven at the natural fill sits past every supplied ${STRATEGY_DIRECTION[strategy] === "BULLISH" ? "resistance" : "support"} level, including ${fmt(plan.target)}`,
+      });
+    }
   }
 
   const timeRule = timeRuleFor(ex, rules, input.as_of!);
@@ -231,6 +263,12 @@ function evaluate(pick: Pick, input: AnalysisInput, rules: InputRules, plan: Pla
   // this strategy, LEG_DATA/EVENT_TIME assessed, and any tagged failure winning.
   const checklist: Record<Item, ItemResult> = {
     ...market,
+    ...(plan.target !== null && strategy !== "IRON_CONDOR" ? {
+      TARGET: {
+        result: "PASS" as const,
+        reason: `Supplied ${STRATEGY_DIRECTION[strategy] === "BULLISH" ? "resistance" : "support"} at ${fmt(plan.target)} in the direction of the thesis${debitBreakeven(pick) !== null ? ", beyond the structure's breakeven" : ""}`,
+      },
+    } : {}),
     VOLATILITY: volatilityFor(strategy, input),
     LEG_DATA: { result: "PASS", reason: "All selected legs have supplied quotes, IV, open interest, specs and fresh quote timestamps" },
     EVENT_TIME: { result: "PASS", reason: `Verified event calendar through ${ex.expiry} with no named event; time rule available` },
@@ -239,7 +277,7 @@ function evaluate(pick: Pick, input: AnalysisInput, rules: InputRules, plan: Pla
     const f = failures.find(x => x.item === item);
     if (f) checklist[item] = { result: "FAIL", reason: f.detail };
   }
-  return { pick, failures, checklist, timeRule };
+  return { pick, target: plan.target, failures, checklist, timeRule };
 }
 
 function volatilityFor(strategy: StrategyName | null, input: AnalysisInput): ItemResult {
@@ -451,10 +489,25 @@ export function analyzeDeterministic(input: AnalysisInput): AnalysisOutput {
   const contracts = input.contracts!;
   const usable = contracts.filter(c => legProblems(c, input, rules!, { needsDelta: false }).every(p => p.gate !== "G1_DATA"));
   const evaluated: Evaluated[] = [];
+  const targets = directionalTargets(input, d.direction, price!);
   for (const ex of eligible) {
     for (const strategy of PREFERENCE[d.direction]) {
-      const pick = selectLegs(strategy, ex, usable, plan, rules!) ?? selectLegs(strategy, ex, contracts, plan, rules!);
-      if (pick) evaluated.push(evaluate(pick, input, rules!, plan, price!, market));
+      // A debit structure only makes money past its breakeven, so it aims at
+      // the nearest supplied level beyond that, not merely the nearest level.
+      const debit = DEBIT_SPREADS.has(strategy) || LONG_PREMIUM_SINGLE.has(strategy);
+      const tries = debit && targets.length ? targets : [plan.target];
+      let first: { pick: Pick; target: number | null } | null = null;
+      let chosen: { pick: Pick; target: number | null } | null = null;
+      for (const target of tries) {
+        const p = { ...plan, target };
+        const pick = selectLegs(strategy, ex, usable, p, rules!) ?? selectLegs(strategy, ex, contracts, p, rules!);
+        if (!pick) continue;
+        first ??= { pick, target };
+        const breakeven = debitBreakeven(pick);
+        if (target === null || breakeven === null || targetClearsBreakeven(d.direction, target, breakeven)) { chosen = { pick, target }; break; }
+      }
+      const use = chosen ?? first;
+      if (use) evaluated.push(evaluate(use.pick, input, rules!, { ...plan, target: use.target }, price!, market));
     }
   }
 
@@ -491,7 +544,7 @@ export function analyzeDeterministic(input: AnalysisInput): AnalysisOutput {
   }
 
   // TRADE candidate.
-  const { pick, checklist, timeRule } = winner;
+  const { pick, checklist, timeRule, target } = winner;
   const ex = pick.expiry;
   for (const e of ex.event_coverage.events) risks.push(`${e.name} on ${e.date}`);
   if (pick.legs.some(l => l.action === "SELL")) {
@@ -520,14 +573,14 @@ export function analyzeDeterministic(input: AnalysisInput): AnalysisOutput {
     key_levels: { ...base.key_levels, invalidation },
     thesis: isCondor
       ? `${d.detail}. Candidate ${strategyWords} for ${ex.expiry} with short strikes outside the supplied expected-move range and range bounds.`
-      : `${d.detail}. Candidate ${strategyWords} for ${ex.expiry} toward supplied ${d.direction === "BULLISH" ? "resistance" : "support"} at ${fmt(plan.target!)}.`,
+      : `${d.detail}. Candidate ${strategyWords} for ${ex.expiry} toward supplied ${d.direction === "BULLISH" ? "resistance" : "support"} at ${fmt(target!)}.`,
     volatility: { iv_rank: input.volatility.iv_rank, iv_vs_hv: ivVsHv, expected_move: ex.expected_move },
     proposed_structure: {
       strategy: pick.strategy,
       legs,
       profit_plan: isCondor
         ? { target_level: null, note: `Time-based management: review at the configured time rule while price holds inside the supplied range.` }
-        : { target_level: plan.target, note: `Consider taking profits as price approaches ${fmt(plan.target!)}; review at the configured time rule.` },
+        : { target_level: target, note: `Consider taking profits as price approaches ${fmt(target!)}; review at the configured time rule.` },
       time_rule: timeRule!,
     },
     checklist: checklistArray(checklist),

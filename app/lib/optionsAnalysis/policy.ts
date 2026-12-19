@@ -77,7 +77,7 @@ Use configured swing DTE bounds for swing candidates. Use REVIEW_AT_DTE only whe
 
 BULLISH: lower_price is a supplied level below current price; upper_price null. BEARISH: upper_price is a supplied level above current price; lower_price null. NEUTRAL condor: short put strike < lower_price < current price < upper_price < short call strike. Both bounds must be supplied levels. Without them, reject the candidate.
 
-State a concrete supplied confirmation condition for invalidation. An exit plan cannot guarantee execution at that level. For directional candidates, profit_plan.target_level must be a supplied target above price for BULLISH or below price for BEARISH. For condors it may be null with an explicit time-based management plan drawn from supplied rules; checklist target credit requires an evidenced range rather than an invented directional target.
+State a concrete supplied confirmation condition for invalidation. An exit plan cannot guarantee execution at that level. For directional candidates, profit_plan.target_level must be a supplied target above price for BULLISH or below price for BEARISH. For debit structures and single long options, that target must also lie beyond the structure's breakeven at the natural fill, which the application checks; aim at the nearest supplied level that does, and choose NO_TRADE if none does. For condors it may be null with an explicit time-based management plan drawn from supplied rules; checklist target credit requires an evidenced range rather than an invented directional target.
 
 Mention assignment/exercise, settlement and expiry risks when relevant to known contract specifications. Do not imply that a payoff calculation guarantees execution or eliminates assignment-related operational exposure.
 
