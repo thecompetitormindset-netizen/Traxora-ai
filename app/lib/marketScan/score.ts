@@ -70,6 +70,8 @@ export type ScoreContext = {
   /** A timed price older than this is STALE (the options rules' underlying limit). */
   maxAgeSeconds: number;
   optionable: Set<string>;
+  /** Today's session has closed, so a stored bar for today is a finished session. */
+  todayClosed?: boolean;
 };
 
 const round = (n: number | null, dp = 2): number | null =>
@@ -151,9 +153,9 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   const outdated = !!storedStats && !storeSnapshot && !historyIsCurrent(storedStats.lastDate, ctx.today);
   const stats = outdated ? null : storedStats;
 
-  // Completed sessions only: if the store already holds today's bar (after
-  // the evening sync), it is today's, not history.
-  const completed = stats ? (stats.lastDate >= ctx.today ? { ...stats, closes: stats.closes.slice(1), volumes: stats.volumes.slice(1), dates: stats.dates?.slice(1) } : stats) : null;
+  // Completed sessions only: while today's session is open, a stored bar for
+  // today is set aside. After the close it is the last finished session.
+  const completed = stats ? (stats.lastDate >= ctx.today && !ctx.todayClosed ? { ...stats, closes: stats.closes.slice(1), volumes: stats.volumes.slice(1), dates: stats.dates?.slice(1) } : stats) : null;
 
   // ── Price: a fresh timed trade first, then Nasdaq's list ──
   // Nasdaq's screener has been seen serving the previous session's close in
