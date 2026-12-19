@@ -197,5 +197,12 @@ export function reviewAnalysis(input: AnalysisInput, raw: unknown): Review {
 
   const priced = priceCandidate(ps, byId);
   if (!priced.ok) return { status: "REJECTED", errors: [priced.error] };
+  // A debit structure only gains past its breakeven, so a profit target short
+  // of it plans to take profits at a loss.
+  if ((DEBIT_SPREADS.has(ps.strategy) || LONG_PREMIUM_SINGLE.has(ps.strategy)) && target !== null) {
+    const be = priced.pricing.breakevens[0];
+    const clears = o.canonical_direction === "BULLISH" ? target > be : o.canonical_direction === "BEARISH" ? target < be : true;
+    if (!clears) return { status: "REJECTED", errors: ["profit target is not beyond the structure's natural-fill breakeven"] };
+  }
   return { status: "APPROVED_CANDIDATE", output: o, pricing: priced.pricing };
 }
