@@ -25,8 +25,12 @@ export type StoreSyncReport = {
 
 /** Behind by this many sessions or more and the scan tops the store up. */
 export const SYNC_WHEN_LAG_AT_LEAST = 2;
-/** At most one attempt per instance in this window (Polygon allows ~5 calls a minute). */
-export const SYNC_COOLDOWN_MS = 3 * 60_000;
+/**
+ * At most one attempt per instance in this window. Each attempt makes up to
+ * five Polygon calls (four dates and one not yet released), and the free plan
+ * allows about five a minute.
+ */
+export const SYNC_COOLDOWN_MS = 75_000;
 
 const KEEP = [
   "error", "reason", "hint", "detail", "stopped", "date", "note", "datesStored", "datesWritten",
@@ -92,7 +96,7 @@ async function callStep(origin: string, path: string, secret: string, timeoutMs:
 }
 
 /**
- * Run migrate and a short bars-sync (two dates) side by side, and report what
+ * Run migrate and a short bars-sync (four dates) side by side, and report what
  * each said. Null when CRON_SECRET is unset or this instance tried within the
  * cooldown.
  */
@@ -108,7 +112,7 @@ export async function syncStore(
   const fetchImpl = opts.fetchImpl ?? fetch;
   const steps = await Promise.all([
     callStep(origin, "/api/cron/migrate", secret, 15_000, fetchImpl),
-    callStep(origin, "/api/cron/bars-sync?max=2", secret, 32_000, fetchImpl),
+    callStep(origin, "/api/cron/bars-sync?max=4", secret, 35_000, fetchImpl),
   ]);
   const report: StoreSyncReport = { at: new Date(now).toISOString(), reason, steps };
   console.log("[market-scan] store sync:", JSON.stringify(report).slice(0, 1500));

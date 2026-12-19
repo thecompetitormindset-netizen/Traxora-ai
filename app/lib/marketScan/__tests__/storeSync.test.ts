@@ -38,7 +38,7 @@ describe("syncStore", () => {
       return new Response(JSON.stringify({ applied: ["market_scan"] }), { status: 200 });
     }) as unknown as typeof fetch;
     const report = await syncStore("https://x.test", "behind", { secret: "s3", fetchImpl, now: 1_000_000 });
-    expect(seen.map(s => s.url).sort()).toEqual(["https://x.test/api/cron/bars-sync?max=2", "https://x.test/api/cron/migrate"]);
+    expect(seen.map(s => s.url).sort()).toEqual(["https://x.test/api/cron/bars-sync?max=4", "https://x.test/api/cron/migrate"]);
     expect(seen.every(s => s.auth === "Bearer s3")).toBe(true);
     const bars = report!.steps.find(s => s.path.includes("bars-sync"))!;
     expect(bars.status).toBe(503);

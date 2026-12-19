@@ -12,7 +12,7 @@ import { scanWithStoreSync } from "@/app/lib/marketScan/scanWithSync";
 // refresh-on-read is what keeps it current through the session.
 //
 // When daily_bars is two or more sessions behind, the route first tops it up
-// (migrate plus a two-date bars-sync) and keeps what those answered with the
+// (migrate plus a four-date bars-sync) and keeps what those answered with the
 // run, so a stuck nightly sync is visible from the public scan endpoint.
 
 const OWNER_EMAIL = process.env.OWNER_EMAIL ?? "thecompetitormindset@gmail.com";
