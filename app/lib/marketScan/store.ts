@@ -150,14 +150,21 @@ async function doRun(): Promise<MarketRun> {
   // Loaded here, not at the top: universe.ts pulls in route modules (auth),
   // which the pure parts of this file and their tests don't need.
   const { loadOptionableSymbols } = await import("../optionsAnalysis/universe");
-  // Nasdaq's list first, on its own: on the live site it timed out twice
-  // while the history query ran beside it (Dec 18), though it answered in
-  // seconds from a preview with no database. The history read follows.
-  const [nasdaq, optionable] = await Promise.all([fetchNasdaqStocks(), loadOptionableSymbols()]);
+  // Nasdaq's list is off unless MARKET_SCAN_NASDAQ=on. It answers previews
+  // in seconds but never answered the live site (Dec 18), where waiting for
+  // it pushed the run past the 60-second limit. Stored history and the
+  // optionable list load side by side.
+  const useNasdaq = process.env.MARKET_SCAN_NASDAQ === "on";
   const statsStarted = Date.now();
-  const stats = await loadBarStats();
+  const [nasdaq, optionable, stats] = await Promise.all([
+    useNasdaq
+      ? fetchNasdaqStocks(10_000, 1)
+      : Promise.resolve({ rows: [] as NasdaqRow[], report: { name: "Nasdaq stock screener", ok: false, rows: 0, detail: "off (MARKET_SCAN_NASDAQ is not on)" } as SourceReport }),
+    loadOptionableSymbols(),
+    loadBarStats().then(r => ({ ...r, ms: Date.now() - statsStarted })),
+  ]);
   const sources: SourceReport[] = [nasdaq.report];
-  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail, ms: Date.now() - statsStarted });
+  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail, ms: stats.ms });
   let alpaca = new Map<string, AlpacaSnap>();
   if (cfg) {
     const symbols = [...new Set([...nasdaq.rows.map(r => r.symbol), ...(stats.map?.keys() ?? [])])];
