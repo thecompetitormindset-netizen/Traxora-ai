@@ -122,6 +122,10 @@ export async function GET(req: Request) {
   }
 
   const missing = tradingDates().filter(d => !have.has(d));
+  // ?max=1..4 caps the dates fetched, so a caller with a short time limit
+  // (the market scan topping the store up) gets an answer in seconds.
+  const maxParam = Number(new URL(req.url).searchParams.get("max"));
+  const maxDates = Number.isInteger(maxParam) && maxParam >= 1 && maxParam <= MAX_DATES_PER_RUN ? maxParam : MAX_DATES_PER_RUN;
 
   const done: string[] = [];
   const skipped: Array<{ date: string; outcome: string; detail?: string }> = [];
@@ -130,7 +134,7 @@ export async function GET(req: Request) {
   const unavailable: Array<{ date: string; detail?: string }> = [];
   let written = 0;
 
-  for (const date of missing.slice(0, MAX_DATES_PER_RUN)) {
+  for (const date of missing.slice(0, maxDates)) {
     if (Date.now() >= deadline) break;
 
     // Each call waits for a slot in the shared per-minute budget, bounded by

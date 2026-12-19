@@ -31,7 +31,8 @@ export async function GET(req: Request) {
   if (!run) return Response.json({ run: null, refreshing, buys: [], sells: [], rows: [] }, { headers: { "Cache-Control": "no-store" } });
   const [buys, sells, rows] = await Promise.all([readLeaders("BUY", 15), readLeaders("SELL", 15), readMarketRows(symbols)]);
   return Response.json({
-    run: { run_id: run.run_id, as_of: run.as_of, duration_ms: run.duration_ms, persisted: run.persisted, counts: run.counts, sources: run.sources, top_options: run.top_options.slice(0, 50) },
+    run: { run_id: run.run_id, as_of: run.as_of, duration_ms: run.duration_ms, persisted: run.persisted, counts: run.counts, sources: run.sources, top_options: run.top_options.slice(0, 50),
+      store_newest: run.store_newest ?? null, store_lag_sessions: run.store_lag_sessions ?? null, store_sync: run.store_sync ?? null },
     refreshing, buys, sells, rows,
   }, { headers: { "Cache-Control": "no-store" } });
 }
