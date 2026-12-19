@@ -6,7 +6,7 @@
 
 import type { AnalysisInput, AnalysisOutput, InputContract } from "./schema";
 import type { CandidatePricing } from "./pricing";
-import type { Review } from "./validate";
+import { reviewAnalysis, type Review } from "./validate";
 import { findContract, legFreshness } from "./strategies";
 import { etTradingDate, lastSessionClose, nyseSessionStatus } from "../marketTime";
 import { LAST_CLOSE_SOURCE } from "./payload";
@@ -50,6 +50,20 @@ export function lastCloseOf(input: Pick<AnalysisInput, "sources">): string | nul
 function lastCloseCurrent(input: AnalysisInput, now: Date): boolean {
   const close = lastCloseOf(input);
   return !!close && lastSessionClose(now)?.toISOString() === close;
+}
+
+/**
+ * A saved idea is shown only while it still passes today's validator. Rules
+ * tighten over time (for example, the profit target must sit past the
+ * breakeven), and an idea saved under older rules must not outlive them.
+ */
+export function passesCurrentRules(row: Pick<StoredAnalysis, "input" | "output" | "review_status">): boolean {
+  if (row.review_status !== "APPROVED_CANDIDATE") return true;
+  try {
+    return reviewAnalysis(row.input, row.output).status === "APPROVED_CANDIDATE";
+  } catch {
+    return false;
+  }
 }
 
 export function currentProblem(row: StoredAnalysis, now: Date): string | null {
