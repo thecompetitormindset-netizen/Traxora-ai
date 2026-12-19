@@ -14,7 +14,7 @@ import { supabaseAdmin } from "@/app/lib/supabase";
 import { UNIVERSE } from "@/app/api/market/options-scan/route";
 import { etTradingDate, lastSessionClose, nyseSessionStatus, scanWarm, type SessionStatus } from "@/app/lib/marketTime";
 import { checkRateLimit } from "@/app/lib/rateLimit";
-import { lastCloseOf, toDisplay, toResearch, type DisplayAnalysis, type ResearchDetail, type StoredAnalysis } from "@/app/lib/optionsAnalysis/display";
+import { lastCloseOf, passesCurrentRules, toDisplay, toResearch, type DisplayAnalysis, type ResearchDetail, type StoredAnalysis } from "@/app/lib/optionsAnalysis/display";
 import { SYMBOL_PATTERN, analyzeLiveSymbol, loadEarnings } from "@/app/lib/optionsAnalysis/service";
 import { POLICY_VERSION } from "@/app/lib/optionsAnalysis/policy";
 import { RULES_VERSION } from "@/app/lib/optionsAnalysis/rules";
@@ -140,6 +140,10 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
 
   let summaries = await readSummaries();
   let candidates = await readCandidates();
+  // Ideas saved under older rules are dropped and checked again below.
+  const savedCount = candidates.length;
+  candidates = candidates.filter(passesCurrentRules);
+  const outdated = candidates.length < savedCount;
   let persisted = true;
   // Nothing checked yet today (first visit, or no database): check the
   // popular names right away so the page has something to show.
@@ -157,7 +161,7 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
   const open = nyseSessionStatus(now).status === "OPEN";
   // Market closed and nothing checked on the last close's prices yet (on this
   // instance): check the popular and top-ranked names as of that close.
-  if (close && closeTriedFor !== close && !candidates.some(r => lastCloseOf(r.input) === close)) {
+  if (close && closeTriedFor !== close && (outdated || !candidates.some(r => lastCloseOf(r.input) === close))) {
     closeTriedFor = close;
     const fresh = await generateOnce("last-close", closeSymbols(marketRun));
     if (fresh.rows.length) {
@@ -384,6 +388,8 @@ async function researchFor(symbol: string, opts: { force: boolean; actor: string
   // Market closed: a row from before the close is re-checked on the closing prices.
   const close = lastSessionClose()?.toISOString() ?? null;
   if (row && close && lastCloseOf(row.input) !== close) row = undefined;
+  // A saved idea that today's rules would reject is analyzed again.
+  if (row && !passesCurrentRules(row)) row = undefined;
   const age = row ? Date.now() - Date.parse(row.as_of) : Infinity;
   const maxAge = nyseSessionStatus().status === "OPEN" ? REFRESH_WHILE_OPEN_MS : REFRESH_WHILE_CLOSED_MS;
 
