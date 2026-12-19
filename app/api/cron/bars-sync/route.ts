@@ -134,8 +134,12 @@ export async function GET(req: Request) {
   const unavailable: Array<{ date: string; detail?: string }> = [];
   let written = 0;
 
-  for (const date of missing.slice(0, maxDates)) {
+  // A date Polygon has not released yet (the newest, until the next day) is
+  // refused at once and doesn't count toward the cap, so the cap buys that
+  // many real dates.
+  for (const date of missing.slice(0, maxDates + 2)) {
     if (Date.now() >= deadline) break;
+    if (done.length + skipped.length >= maxDates) break;
 
     // Each call waits for a slot in the shared per-minute budget, bounded by
     // the run's own deadline, so the run spends its time fetching rather than

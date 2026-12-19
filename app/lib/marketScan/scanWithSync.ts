@@ -3,7 +3,7 @@ import { datesRemainingIn, shouldSync, syncStore, type StoreSyncReport } from ".
 
 /**
  * Run a scan, first topping up daily_bars when it is two or more sessions
- * behind (migrate plus a two-date bars-sync), and keep what those answered
+ * behind (migrate plus a four-date bars-sync), and keep what those answered
  * with the run. Used by the scan job and by the public endpoint's first run,
  * which until market_scan exists is every request.
  */
