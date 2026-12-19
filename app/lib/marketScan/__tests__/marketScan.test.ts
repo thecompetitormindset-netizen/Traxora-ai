@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { alpacaConfig, normalizeSymbol, parseAlpacaSnapshots, parseNasdaqScreener } from "../sources";
-import { ema, historyIsCurrent, optionsEligible, planOptionsPass, scoreStock, topForOptions, trendStack, type BarStats } from "../score";
+import { ema, historyIsCurrent, optionsEligible, planOptionsPass, scoreStock, sessionsBehind, topForOptions, trendStack, type BarStats } from "../score";
 import { assembleRun, needsRefresh, type MarketRun } from "../store";
 import { formatMarketFacts, rowFact, tickersIn } from "../facts";
 
@@ -118,6 +118,16 @@ describe("scoring", () => {
     expect(r.note).toMatch(/No stored history/);
     const none = scoreStock(null, null, null, ctx, "ZZZ");
     expect(none).toMatchObject({ freshness: "NO_PRICE", score: null, signal: null });
+  });
+
+  it("scores a stock with no live price from a store a few sessions old, with the date", () => {
+    // Store ends Dec 11; Dec 14-16 are missing before Thursday the 17th: 3 sessions behind.
+    const r = scoreStock(null, null, risingStats("2026-12-11"), ctx, "NVDA");
+    expect(sessionsBehind("2026-12-11", TODAY)).toBe(3);
+    expect(r).toMatchObject({ freshness: "PRIOR_CLOSE", price: 267, price_source: "Stored daily bars (close of 2026-12-11, 3 sessions old)" });
+    // Too old: no price at all, and the note says why.
+    const old = scoreStock(null, null, risingStats("2026-11-20"), ctx, "NVDA");
+    expect(old).toMatchObject({ freshness: "NO_PRICE", note: "No live price, and stored history ends 2026-11-20" });
   });
 
   it("ignores stored history that has stopped updating", () => {

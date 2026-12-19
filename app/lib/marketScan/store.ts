@@ -15,7 +15,7 @@ import { etNaiveToIso, etTradingDate, nyseCalendar, nyseSessionStatus } from "..
 import { isTradingDay } from "../tradingDays";
 import { OPTIONS_RULES } from "../optionsAnalysis/rules";
 import { alpacaConfig, fetchAlpacaSnapshots, fetchNasdaqStocks, type AlpacaSnap, type NasdaqRow, type SourceReport } from "./sources";
-import { scoreStock, topForOptions, optionsEligible, type BarStats, type MarketScanRow } from "./score";
+import { scoreStock, topForOptions, optionsEligible, sessionsBehind, type BarStats, type MarketScanRow } from "./score";
 
 export const RUN_SYMBOL = "__RUN__";
 /** Option chains are fetched for this many of the strongest names. */
@@ -91,7 +91,9 @@ export async function loadBarStats(): Promise<{ map: Map<string, BarStats> | nul
       });
     }
     statsCache = { at: Date.now(), key, map };
-    return { map, detail: map.size ? null : "daily_bars is empty" };
+    let newest = "";
+    for (const st of map.values()) if (st.lastDate > newest) newest = st.lastDate;
+    return { map, detail: map.size ? `newest stored session ${newest}` : "daily_bars is empty" };
   } catch (err) {
     const detail = err instanceof PgUnavailable ? err.message : err instanceof Error ? err.message.slice(0, 160) : "failed";
     return { map: null, detail };
@@ -164,7 +166,17 @@ async function doRun(): Promise<MarketRun> {
     loadBarStats().then(r => ({ ...r, ms: Date.now() - statsStarted })),
   ]);
   const sources: SourceReport[] = [nasdaq.report];
-  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: stats.detail, ms: stats.ms });
+  // How far behind the store is, so a broken nightly sync shows up here.
+  let storeDetail = stats.detail;
+  if (stats.map?.size) {
+    const today = etTradingDate();
+    let current = 0;
+    for (const st of stats.map.values()) if (sessionsBehind(st.lastDate, today) === 0) current++;
+    const newest = /newest stored session (\S+)/.exec(stats.detail ?? "")?.[1];
+    const lag = newest ? sessionsBehind(newest, today) : null;
+    storeDetail = `${stats.detail}${lag !== null ? ` (${lag} ${lag === 1 ? "session" : "sessions"} behind)` : ""}; ${current} symbols current`;
+  }
+  sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: storeDetail, ms: stats.ms });
   let alpaca = new Map<string, AlpacaSnap>();
   if (cfg) {
     const symbols = [...new Set([...nasdaq.rows.map(r => r.symbol), ...(stats.map?.keys() ?? [])])];
