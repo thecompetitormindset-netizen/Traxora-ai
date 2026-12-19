@@ -103,12 +103,32 @@ export function historyIsCurrent(lastDate: string, today: string): boolean {
   return gap !== null && gap <= (isTradingDay(today) ? 1 : 0);
 }
 
+/**
+ * Completed sessions the store is missing before today's (0 = current).
+ * Null for a date it can't read.
+ */
+export function sessionsBehind(lastDate: string, today: string): number | null {
+  if (lastDate >= today) return 0;
+  const gap = tradingDaysElapsed(lastDate, today);
+  return gap === null ? null : Math.max(0, gap - (isTradingDay(today) ? 1 : 0));
+}
+
+/**
+ * A stock with no live price may be scored from stored bars up to this many
+ * sessions old, labelled with their date. Live prices never mix with old
+ * history: that would compare today's price with a week-old "yesterday".
+ */
+export const MAX_STORE_LAG_SESSIONS = 5;
+
 const positive = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStats: BarStats | null, ctx: ScoreContext, symbolArg?: string): MarketScanRow {
   const symbol = symbolArg ?? n?.symbol ?? "";
   const nowMs = ctx.now.getTime();
-  const outdated = !!storedStats && !historyIsCurrent(storedStats.lastDate, ctx.today);
+  const hasLive = (n?.price ?? 0) > 0 || (a?.price ?? 0) > 0;
+  const behind = storedStats ? sessionsBehind(storedStats.lastDate, ctx.today) : null;
+  const storeSnapshot = !hasLive && !!storedStats && behind !== null && behind <= MAX_STORE_LAG_SESSIONS;
+  const outdated = !!storedStats && !storeSnapshot && !historyIsCurrent(storedStats.lastDate, ctx.today);
   const stats = outdated ? null : storedStats;
 
   // Completed sessions only: if the store already holds today's bar (after
@@ -139,9 +159,10 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   } else if (positive(lastClose)) {
     // Neither live source answered for this stock: score the last completed
     // session from Traxora's own stored bars (Polygon's daily data).
-    price = lastClose; source = "Stored daily bars (last session's close)"; freshness = "PRIOR_CLOSE";
+    price = lastClose; freshness = "PRIOR_CLOSE";
+    source = behind ? `Stored daily bars (close of ${completed!.lastDate}, ${behind} ${behind === 1 ? "session" : "sessions"} old)` : "Stored daily bars (last session's close)";
   }
-  const fromStore = source === "Stored daily bars (last session's close)";
+  const fromStore = source?.startsWith("Stored daily bars") ?? false;
 
   // History as seen from the price's own session: a prior-close row is
   // yesterday, so its "previous close" and 5-day base sit one session back.
@@ -179,7 +200,10 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
     signal: null, confidence: null, score: null, trend_stack: null,
     optionable, market_cap: n?.marketCap ?? null, history_sessions: stats?.sessions ?? 0, note: null,
   };
-  if (price === null) { row.note = "No price from either source"; return row; }
+  if (price === null) {
+    row.note = outdated ? `No live price, and stored history ends ${storedStats!.lastDate}` : "No price from either source";
+    return row;
+  }
   if (prevClose === null) { row.note = "No previous close to measure the move against"; return row; }
 
   const sanity = checkQuoteSanity({ symbol, price, previousClose: prevClose, isLargeCap: (n?.marketCap ?? 0) >= 10e9 });
