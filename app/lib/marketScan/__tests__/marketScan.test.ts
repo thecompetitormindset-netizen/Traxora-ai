@@ -279,3 +279,21 @@ describe("gaps in stored history", () => {
     expect(r.change_pct).not.toBeNull();
   });
 });
+
+describe("today's stored bar after the close", () => {
+  // Friday Dec 18 2026, 8:30 PM ET: the evening sync had stored Dec 18, and
+  // the scan still priced from Dec 17 because today's bar was set aside.
+  const dates = ["2026-12-17", "2026-12-16", "2026-12-15", "2026-12-14", "2026-12-11", "2026-12-10", "2026-12-09"];
+  const withToday: BarStats = { ...risingStats(TODAY), closes: [300, ...risingStats().closes], volumes: [9e6, ...risingStats().volumes], dates: [TODAY, ...dates] };
+
+  it("prices from today's close once the session has closed", () => {
+    const r = scoreStock(null, null, withToday, { ...ctx, todayClosed: true }, "NVDA");
+    expect(r.price).toBe(300);
+    expect(r.prev_close).toBe(267);
+  });
+
+  it("sets today's bar aside while the session is open", () => {
+    const r = scoreStock(null, null, withToday, { ...ctx, todayClosed: false }, "NVDA");
+    expect(r.price).toBe(267);
+  });
+});

@@ -132,7 +132,11 @@ export function assembleRun(input: {
   now: Date; sources: SourceReport[]; startedMs: number; topN?: number;
 }): { run: MarketRun; rows: MarketScanRow[] } {
   const today = etTradingDate(input.now);
-  const ctx = { now: input.now, today, maxAgeSeconds: OPTIONS_RULES.freshness.max_underlying_age_seconds, optionable: input.optionable };
+  // After the close, today's stored bar (the evening sync) is the last finished
+  // session, not a partial day to set aside.
+  const close = lastSessionClose(input.now);
+  const todayClosed = !!close && etTradingDate(close) === today;
+  const ctx = { now: input.now, today, maxAgeSeconds: OPTIONS_RULES.freshness.max_underlying_age_seconds, optionable: input.optionable, todayClosed };
   const byNasdaq = new Map(input.nasdaq.map(r => [r.symbol, r]));
   // Every stock any source knows: stored history covers the liquid market
   // even when Nasdaq's list doesn't answer.
