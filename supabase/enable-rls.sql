@@ -15,6 +15,10 @@
 -- access. If a browser-side Supabase query is ever added, it will need its own
 -- policy for the table it reads.
 --
+-- Some code connects straight to Postgres (DATABASE_URL, see app/lib/pgClient.ts
+-- and /api/cron/migrate). That connection is the table owner, which RLS does
+-- not restrict either, so those paths keep working too.
+--
 -- Safe to run more than once. Tables that don't exist yet are skipped.
 -- Run it in the Supabase SQL Editor for the Traxora-ai project.
 
@@ -40,7 +44,8 @@ begin
     'options_analyses',
     'daily_picks',
     'daily_bars',
-    'value_screen'
+    'value_screen',
+    'market_scan'
   ]
   loop
     if to_regclass(format('public.%I', t)) is not null then
