@@ -251,3 +251,31 @@ describe("closed-market refresh", () => {
     expect(needsRefresh({ as_of: "2026-12-18T21:10:00Z", run_date: "2026-12-18" } as MarketRun, sat)).toBe(false);
   });
 });
+
+describe("gaps in stored history", () => {
+  // Dec 18 2026 on the live site: the store held Oct 29, then Dec 17, so
+  // Dec 17's close was "measured" against a close seven weeks old.
+  it("finds the stored session before a gap", async () => {
+    const { historyGapAfter } = await import("../score");
+    expect(historyGapAfter(["2026-12-16", "2026-12-15", "2026-12-14", "2026-12-11"], "2026-12-17")).toBeNull();
+    expect(historyGapAfter(["2026-10-29", "2026-10-28"], "2026-12-17")).toBe("2026-10-29");
+    expect(historyGapAfter(["2026-12-16", "2026-12-15", "2026-12-10"], null)).toBe("2026-12-10");
+    expect(historyGapAfter(undefined, "2026-12-17")).toBeNull();
+  });
+
+  it("gives no signal or move when the previous stored close is weeks old", () => {
+    const gappy: BarStats = { ...risingStats("2026-12-16"), dates: ["2026-12-16", "2026-10-29", "2026-10-28", "2026-10-27", "2026-10-26", "2026-10-23", "2026-10-22"] };
+    const r = scoreStock(null, null, gappy, ctx, "NVDA");
+    expect(r.freshness).toBe("PRIOR_CLOSE");
+    expect(r.signal).toBeNull();
+    expect(r.change_pct).toBeNull();
+    expect(r.note).toContain("2026-10-29");
+  });
+
+  it("scores as before when the stored sessions run one after another", () => {
+    const steady: BarStats = { ...risingStats("2026-12-16"), dates: ["2026-12-16", "2026-12-15", "2026-12-14", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08"] };
+    const r = scoreStock(null, null, steady, ctx, "NVDA");
+    expect(r.signal).not.toBeNull();
+    expect(r.change_pct).not.toBeNull();
+  });
+});

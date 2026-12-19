@@ -1,5 +1,5 @@
 import { clearBarStatsCache, readMarketRun, runMarketScan, storeLag, type MarketRun } from "./store";
-import { shouldSync, syncStore, type StoreSyncReport } from "./storeSync";
+import { datesRemainingIn, shouldSync, syncStore, type StoreSyncReport } from "./storeSync";
 
 /**
  * Run a scan, first topping up daily_bars when it is two or more sessions
@@ -13,8 +13,12 @@ export async function scanWithStoreSync(origin: string, previous?: MarketRun | n
     previous === undefined ? readMarketRun().catch(() => null) : Promise.resolve(previous),
   ]);
   let storeSync: StoreSyncReport | null = null;
-  if (shouldSync(store.lag, prior?.store_sync?.at)) {
-    storeSync = await syncStore(origin, `daily_bars newest ${store.newest} is ${store.lag} sessions behind`);
+  const remaining = datesRemainingIn(prior?.store_sync);
+  if (shouldSync(store.lag, prior?.store_sync?.at, Date.now(), remaining)) {
+    const reason = (store.lag ?? 0) >= 2
+      ? `daily_bars newest ${store.newest} is ${store.lag} sessions behind`
+      : `${remaining} older trading date(s) still missing`;
+    storeSync = await syncStore(origin, reason);
     if (storeSync) clearBarStatsCache();
   }
   return runMarketScan({ storeSync: storeSync ?? prior?.store_sync ?? null });

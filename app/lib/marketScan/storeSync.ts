@@ -56,9 +56,21 @@ export function summarizeAnswer(raw: string): Record<string, unknown> | string |
   }
 }
 
-/** Whether the store is far enough behind to try, and not tried too recently. */
-export function shouldSync(lag: number | null | undefined, lastAttemptAt: string | null | undefined, now = Date.now()): boolean {
-  if (lag === null || lag === undefined || lag < SYNC_WHEN_LAG_AT_LEAST) return false;
+/** Dates bars-sync said were still missing in a report, or 0. */
+export function datesRemainingIn(report: StoreSyncReport | null | undefined): number {
+  const bars = report?.steps.find(s => s.path.startsWith("/api/cron/bars-sync"));
+  const n = bars && bars.answer && typeof bars.answer === "object" ? Number((bars.answer as Record<string, unknown>).datesRemaining) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Whether to top the store up: far enough behind, or the last attempt said
+ * older dates are still missing (a gap behind a current newest date), and not
+ * tried too recently.
+ */
+export function shouldSync(lag: number | null | undefined, lastAttemptAt: string | null | undefined, now = Date.now(), remaining = 0): boolean {
+  const behind = lag !== null && lag !== undefined && lag >= SYNC_WHEN_LAG_AT_LEAST;
+  if (!behind && remaining <= 0) return false;
   if (lastAttemptAt && now - Date.parse(lastAttemptAt) < SYNC_COOLDOWN_MS) return false;
   return true;
 }
