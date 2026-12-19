@@ -29,6 +29,8 @@ export type BarStats = {
   high52: number | null;
   low52: number | null;
   sessions: number;
+  /** Session dates, newest first, matching the first closes (up to 7). */
+  dates?: string[];
 };
 
 export type Freshness = "FRESH" | "STALE" | "PRIOR_CLOSE" | "UNTIMED" | "SUSPECT" | "NO_PRICE";
@@ -120,6 +122,24 @@ export function sessionsBehind(lastDate: string, today: string): number | null {
  */
 export const MAX_STORE_LAG_SESSIONS = 5;
 
+/**
+ * The stored session just before a gap, or null when the last five stored
+ * sessions run one after another (and, for a prior-close row, up to the
+ * price's own session). Without dates (older cache) nothing can be said.
+ */
+export function historyGapAfter(dates: string[] | undefined, priceSession: string | null): string | null {
+  if (!dates?.length) return null;
+  const chain = priceSession ? [priceSession, ...dates] : dates;
+  for (let i = 0; i + 1 < Math.min(chain.length, 6); i++) {
+    // Consecutive sessions are 0 behind: sessionsBehind counts the completed
+    // sessions in between.
+    const behind = sessionsBehind(chain[i + 1], chain[i]);
+    if (behind === null) return null;
+    if (behind > 0) return chain[i + 1];
+  }
+  return null;
+}
+
 const positive = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStats: BarStats | null, ctx: ScoreContext, symbolArg?: string): MarketScanRow {
@@ -133,7 +153,7 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
 
   // Completed sessions only: if the store already holds today's bar (after
   // the evening sync), it is today's, not history.
-  const completed = stats ? (stats.lastDate >= ctx.today ? { ...stats, closes: stats.closes.slice(1), volumes: stats.volumes.slice(1) } : stats) : null;
+  const completed = stats ? (stats.lastDate >= ctx.today ? { ...stats, closes: stats.closes.slice(1), volumes: stats.volumes.slice(1), dates: stats.dates?.slice(1) } : stats) : null;
 
   // ── Price: a fresh timed trade first, then Nasdaq's list ──
   // Nasdaq's screener has been seen serving the previous session's close in
@@ -167,8 +187,12 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
   // History as seen from the price's own session: a prior-close row is
   // yesterday, so its "previous close" and 5-day base sit one session back.
   const hist = completed && freshness === "PRIOR_CLOSE"
-    ? { closes: completed.closes.slice(1), volumes: completed.volumes.slice(1) }
+    ? { closes: completed.closes.slice(1), volumes: completed.volumes.slice(1), dates: completed.dates?.slice(1) }
     : completed;
+  // A prior-close row's price is the last stored session, so the chain runs
+  // from it; a live price is checked for currency elsewhere (historyIsCurrent).
+  const priceSession = freshness === "PRIOR_CLOSE" ? (completed?.dates?.[0] ?? completed?.lastDate ?? null) : null;
+  const gapAfter = historyGapAfter(hist?.dates, priceSession);
 
   // ── Previous close: stored history first (the consolidated close), then
   // Alpaca's prior bar for today's session, then what Nasdaq's row implies ──
@@ -205,6 +229,14 @@ export function scoreStock(n: NasdaqRow | null, a: AlpacaSnap | null, storedStat
     return row;
   }
   if (prevClose === null) { row.note = "No previous close to measure the move against"; return row; }
+  if (gapAfter) {
+    // A missing stretch in stored history would make the "previous close" weeks
+    // old and the move meaningless (Dec 18 2026: Dec 17 measured against Oct 29).
+    row.change_pct = null;
+    row.trend5d = null;
+    row.note = `Stored history skips sessions after ${gapAfter}; no signal until they are filled`;
+    return row;
+  }
 
   const sanity = checkQuoteSanity({ symbol, price, previousClose: prevClose, isLargeCap: (n?.marketCap ?? 0) >= 10e9 });
   if (!sanity.ok) {

@@ -54,3 +54,19 @@ describe("syncStore", () => {
     expect(await syncStore("https://x.test", "behind", { secret: "", fetchImpl, now: 9_000_000 })).toBeNull();
   });
 });
+
+describe("backfill after the newest date is current", () => {
+  it("keeps topping up while bars-sync says older dates are missing", async () => {
+    const { datesRemainingIn } = await import("../storeSync");
+    const report = { at: "2026-12-19T00:32:33Z", reason: "x", steps: [
+      { path: "/api/cron/migrate", status: 200, ms: 1, answer: { applied: [] } },
+      { path: "/api/cron/bars-sync?max=2", status: 200, ms: 1, answer: { datesRemaining: 33 } },
+    ] };
+    expect(datesRemainingIn(report)).toBe(33);
+    expect(datesRemainingIn(null)).toBe(0);
+    const later = Date.parse("2026-12-19T00:40:00Z");
+    expect(shouldSync(0, report.at, later, 33)).toBe(true);
+    expect(shouldSync(0, report.at, later, 0)).toBe(false);
+    expect(shouldSync(0, report.at, Date.parse("2026-12-19T00:33:00Z"), 33)).toBe(false);
+  });
+});

@@ -80,12 +80,13 @@ export async function loadBarStats(): Promise<{ map: Map<string, BarStats> | nul
              max(date) filter (where rn = 1)                         as last_date,
              array_agg(close  order by date desc) filter (where rn <= 120) as closes,
              array_agg(volume order by date desc) filter (where rn <= 21)  as volumes,
+             array_agg(date   order by date desc) filter (where rn <= 7)   as dates,
              max(high) filter (where rn <= 252)                      as high52,
              min(low)  filter (where rn <= 252)                      as low52,
              count(*)::int                                           as sessions
       from b
       group by symbol
-    `)).rows as { symbol: string; last_date: unknown; closes: unknown[]; volumes: unknown[]; high52: unknown; low52: unknown; sessions: number }[]);
+    `)).rows as { symbol: string; last_date: unknown; closes: unknown[]; volumes: unknown[]; dates: unknown[] | null; high52: unknown; low52: unknown; sessions: number }[]);
     const map = new Map<string, BarStats>();
     for (const r of rows) {
       const closes = (r.closes ?? []).map(Number).filter(n => Number.isFinite(n) && n > 0);
@@ -97,6 +98,7 @@ export async function loadBarStats(): Promise<{ map: Map<string, BarStats> | nul
         high52: r.high52 === null ? null : Number(r.high52),
         low52: r.low52 === null ? null : Number(r.low52),
         sessions: Number(r.sessions) || closes.length,
+        dates: (r.dates ?? []).map(toIsoDate),
       });
     }
     let newest = "";
