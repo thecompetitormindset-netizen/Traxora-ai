@@ -3,8 +3,7 @@ export const dynamic     = "force-dynamic";
 export const maxDuration = 60;
 
 import { auth } from "@/auth";
-import { clearBarStatsCache, readMarketRun, runMarketScan, storeLag } from "@/app/lib/marketScan/store";
-import { shouldSync, syncStore } from "@/app/lib/marketScan/storeSync";
+import { scanWithStoreSync } from "@/app/lib/marketScan/scanWithSync";
 
 // Snapshots, scores and stores every US stock in one request (see
 // marketScan/store.ts). Called before each options pass, and by the Options
@@ -36,13 +35,7 @@ export async function GET(req: Request) {
   if (!(await authorize(req))) return new Response("Unauthorized", { status: 401 });
   const url = new URL(req.url);
   try {
-    const [store, previous] = await Promise.all([storeLag(), readMarketRun().catch(() => null)]);
-    let storeSync = null;
-    if (shouldSync(store.lag, previous?.store_sync?.at)) {
-      storeSync = await syncStore(url.origin, `daily_bars newest ${store.newest} is ${store.lag} sessions behind`);
-      if (storeSync) clearBarStatsCache();
-    }
-    const run = await runMarketScan({ storeSync: storeSync ?? previous?.store_sync ?? null });
+    const run = await scanWithStoreSync(url.origin);
     return Response.json({
       status: "ok", run_id: run.run_id, as_of: run.as_of, duration_ms: run.duration_ms,
       counts: run.counts, sources: run.sources, persisted: run.persisted, top_options: run.top_options.slice(0, 25),

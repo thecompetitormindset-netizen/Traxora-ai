@@ -3,7 +3,8 @@ export const dynamic     = "force-dynamic";
 export const maxDuration = 60;
 
 import { checkRateLimit } from "@/app/lib/rateLimit";
-import { readLeaders, readMarketRows, readMarketRun, runMarketScan, type MarketRun } from "@/app/lib/marketScan/store";
+import { readLeaders, readMarketRows, readMarketRun, type MarketRun } from "@/app/lib/marketScan/store";
+import { scanWithStoreSync } from "@/app/lib/marketScan/scanWithSync";
 import { refreshMarketScanIfOld } from "@/app/lib/marketScan/refresh";
 
 // The latest whole-market scan: its summary, the strongest leans each way,
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
   let refreshing = false;
   if (!run && Date.now() - lastInlineAt > 120_000) {
     lastInlineAt = Date.now();
-    run = await runMarketScan().catch(err => { console.error("[market-scan] inline run failed:", err instanceof Error ? err.message : err); return null; });
+    run = await scanWithStoreSync(url.origin, null).catch(err => { console.error("[market-scan] inline run failed:", err instanceof Error ? err.message : err); return null; });
   } else {
     refreshing = refreshMarketScanIfOld(url.origin, run);
   }
