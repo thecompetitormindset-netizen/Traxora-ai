@@ -9,6 +9,7 @@
 // names picked for option-chain checks. The options pass and Ask AI read from
 // here instead of fetching prices themselves.
 
+import type { StoreSyncReport } from "./storeSync";
 import { supabaseAdmin } from "../supabase";
 import { withPg, toIsoDate, PgUnavailable } from "../pgClient";
 import { etNaiveToIso, etTradingDate, nyseCalendar, nyseSessionStatus } from "../marketTime";
@@ -36,6 +37,11 @@ export type MarketRun = {
   /** Strongest option-eligible names, in order; the options pass checks these. */
   top_options: string[];
   persisted: boolean;
+  /** Newest session in daily_bars, and how many sessions behind today it is. */
+  store_newest?: string | null;
+  store_lag_sessions?: number | null;
+  /** The last attempt to catch daily_bars up, made just before this run. */
+  store_sync?: StoreSyncReport | null;
 };
 
 type Db = ReturnType<typeof supabaseAdmin>;
@@ -47,7 +53,10 @@ let memRows = new Map<string, MarketScanRow>();
 
 // ── Stored history, summarised in SQL ──────────────────────────────────────
 
-let statsCache: { at: number; key: string; map: Map<string, BarStats> } | null = null;
+let statsCache: { at: number; key: string; map: Map<string, BarStats>; detail: string } | null = null;
+
+/** Forget the cached history, after the nightly bars were just topped up. */
+export function clearBarStatsCache(): void { statsCache = null; }
 const STATS_TTL_MS = 3 * 3600_000;
 
 /**
@@ -58,7 +67,7 @@ const STATS_TTL_MS = 3 * 3600_000;
  */
 export async function loadBarStats(): Promise<{ map: Map<string, BarStats> | null; detail: string | null }> {
   const key = etTradingDate();
-  if (statsCache && statsCache.key === key && Date.now() - statsCache.at < STATS_TTL_MS) return { map: statsCache.map, detail: null };
+  if (statsCache && statsCache.key === key && Date.now() - statsCache.at < STATS_TTL_MS) return { map: statsCache.map, detail: statsCache.detail };
   try {
     const rows = await withPg(async c => (await c.query(`
       with b as (
@@ -90,13 +99,26 @@ export async function loadBarStats(): Promise<{ map: Map<string, BarStats> | nul
         sessions: Number(r.sessions) || closes.length,
       });
     }
-    statsCache = { at: Date.now(), key, map };
     let newest = "";
     for (const st of map.values()) if (st.lastDate > newest) newest = st.lastDate;
-    return { map, detail: map.size ? `newest stored session ${newest}` : "daily_bars is empty" };
+    const detail = map.size ? `newest stored session ${newest}` : "daily_bars is empty";
+    statsCache = { at: Date.now(), key, map, detail };
+    return { map, detail };
   } catch (err) {
     const detail = err instanceof PgUnavailable ? err.message : err instanceof Error ? err.message.slice(0, 160) : "failed";
     return { map: null, detail };
+  }
+}
+
+/** Newest stored session and its lag, in one cheap query. Nulls without a database. */
+export async function storeLag(): Promise<{ newest: string | null; lag: number | null }> {
+  try {
+    const row = await withPg(async c => (await c.query(`select max(date) as newest from daily_bars`)).rows[0] as { newest: unknown } | undefined);
+    if (!row?.newest) return { newest: null, lag: null };
+    const newest = toIsoDate(row.newest);
+    return { newest, lag: sessionsBehind(newest, etTradingDate()) };
+  } catch {
+    return { newest: null, lag: null };
   }
 }
 
@@ -141,12 +163,12 @@ export function assembleRun(input: {
 let inflight: Promise<MarketRun> | null = null;
 
 /** Snapshot, score and store the whole market. Concurrent callers share one run. */
-export function runMarketScan(): Promise<MarketRun> {
-  if (!inflight) inflight = doRun().finally(() => { inflight = null; });
+export function runMarketScan(opts: { storeSync?: StoreSyncReport | null } = {}): Promise<MarketRun> {
+  if (!inflight) inflight = doRun(opts.storeSync ?? null).finally(() => { inflight = null; });
   return inflight;
 }
 
-async function doRun(): Promise<MarketRun> {
+async function doRun(storeSync: StoreSyncReport | null): Promise<MarketRun> {
   const startedMs = Date.now();
   const cfg = alpacaConfig();
   // Loaded here, not at the top: universe.ts pulls in route modules (auth),
@@ -168,12 +190,16 @@ async function doRun(): Promise<MarketRun> {
   const sources: SourceReport[] = [nasdaq.report];
   // How far behind the store is, so a broken nightly sync shows up here.
   let storeDetail = stats.detail;
+  let storeNewest: string | null = null;
+  let storeLag: number | null = null;
   if (stats.map?.size) {
     const today = etTradingDate();
     let current = 0;
     for (const st of stats.map.values()) if (sessionsBehind(st.lastDate, today) === 0) current++;
     const newest = /newest stored session (\S+)/.exec(stats.detail ?? "")?.[1];
     const lag = newest ? sessionsBehind(newest, today) : null;
+    storeNewest = newest ?? null;
+    storeLag = lag;
     storeDetail = `${stats.detail}${lag !== null ? ` (${lag} ${lag === 1 ? "session" : "sessions"} behind)` : ""}; ${current} symbols current`;
   }
   sources.push({ name: "Stored daily bars", ok: !!stats.map && stats.map.size > 0, rows: stats.map?.size ?? 0, detail: storeDetail, ms: stats.ms });
@@ -192,6 +218,9 @@ async function doRun(): Promise<MarketRun> {
     nasdaq: nasdaq.rows, alpaca, stats: stats.map ?? new Map(), optionable: new Set(optionable),
     now: new Date(), sources, startedMs,
   });
+  run.store_newest = storeNewest;
+  run.store_lag_sessions = storeLag;
+  run.store_sync = storeSync;
   run.persisted = await saveRun(run, rows);
   return run;
 }

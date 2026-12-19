@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { needsRefresh, type MarketRun } from "./store";
+import { shouldSync } from "./storeSync";
 
 // Keep the stored scan current while people use the app. A read that finds it
 // older than a few minutes (market hours) asks the scan route for a new one
@@ -11,7 +12,9 @@ const KICK_COOLDOWN_MS = 60_000;
 
 export function refreshMarketScanIfOld(origin: string, run: MarketRun | null): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret || !needsRefresh(run) || Date.now() - lastKickAt < KICK_COOLDOWN_MS) return false;
+  // Also when stored daily bars are behind: the scan route tops them up first.
+  const wanted = needsRefresh(run) || shouldSync(run?.store_lag_sessions, run?.store_sync?.at);
+  if (!secret || !wanted || Date.now() - lastKickAt < KICK_COOLDOWN_MS) return false;
   lastKickAt = Date.now();
   after(async () => {
     try {
