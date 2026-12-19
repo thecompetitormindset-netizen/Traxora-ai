@@ -8,7 +8,8 @@ import type { AnalysisInput, AnalysisOutput, InputContract } from "./schema";
 import type { CandidatePricing } from "./pricing";
 import type { Review } from "./validate";
 import { findContract, legFreshness } from "./strategies";
-import { etTradingDate, nyseSessionStatus } from "../marketTime";
+import { etTradingDate, lastSessionClose, nyseSessionStatus } from "../marketTime";
+import { LAST_CLOSE_SOURCE } from "./payload";
 
 export type StoredAnalysis = {
   symbol: string;
@@ -32,15 +33,30 @@ export type DisplayAnalysis = {
   // STALE_CANDIDATE: was approved, no longer current; legs/pricing withheld.
   // UNAVAILABLE: output failed review; nothing from it is shown.
   status: "PAPER_CANDIDATE" | "STALE_CANDIDATE" | "NO_TRADE" | "UNAVAILABLE";
+  // LAST_CLOSE: checked while the market was closed, on the last session's
+  // closing prices. It stays current until the next session opens.
+  basis: "LIVE" | "LAST_CLOSE";
   output: AnalysisOutput | null;
   pricing: CandidatePricing | null;
   note: string | null;
 };
 
+/** The session close an input was checked against, if it was built after the close. */
+export function lastCloseOf(input: Pick<AnalysisInput, "sources">): string | null {
+  return input.sources.find(s => s.name === LAST_CLOSE_SOURCE)?.snapshot_timestamp ?? null;
+}
+
+/** A last-close check stays current until the next session opens: nothing has traded since. */
+function lastCloseCurrent(input: AnalysisInput, now: Date): boolean {
+  const close = lastCloseOf(input);
+  return !!close && lastSessionClose(now)?.toISOString() === close;
+}
+
 export function currentProblem(row: StoredAnalysis, now: Date): string | null {
   const { input, output } = row;
   const rules = input.rules;
   if (!output?.proposed_structure || !rules) return "Candidate is incomplete";
+  if (lastCloseOf(input)) return lastCloseCurrent(input, now) ? null : "The market has opened since the close it was checked at";
   if (nyseSessionStatus(now).status !== "OPEN") return "Market session is no longer open";
   const nowIso = now.toISOString();
   const ts = input.underlying.price_timestamp;
@@ -68,6 +84,7 @@ export function toDisplay(row: StoredAnalysis, now: Date = new Date()): DisplayA
     symbol: row.symbol, as_of: row.as_of, price: u.price,
     price_timestamp: u.price_timestamp, price_timestamp_kind: u.price_timestamp_kind,
     change_pct: changePct(row.input),
+    basis: lastCloseOf(row.input) ? "LAST_CLOSE" as const : "LIVE" as const,
   };
   switch (row.review_status) {
     case "REJECTED":
@@ -131,7 +148,8 @@ export function toResearch(row: StoredAnalysis, now: Date = new Date(), opts: { 
   return {
     display,
     historical,
-    session: input.session,
+    // A last-close check ran "at" the last second of the session; show the session as it is now.
+    session: lastCloseOf(input) ? nyseSessionStatus(now) : input.session,
     underlying: input.underlying,
     bars: input.bars,
     levels: input.levels,
@@ -147,4 +165,9 @@ export function toResearch(row: StoredAnalysis, now: Date = new Date(), opts: { 
     } : null,
     user_supplied: opts.userSupplied ?? false,
   };
+}
+
+/** "Fri, Dec 18" — the ET trading day of a session close, for copy. */
+export function closeDayLabel(iso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
 }

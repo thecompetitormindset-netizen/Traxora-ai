@@ -244,6 +244,33 @@ export function nextMarketOpen(from: Date = new Date()): Date | null {
   return null;
 }
 
+/**
+ * The close of the most recent completed regular session at or before `at`,
+ * or null while a session is open. 16:00 ET, or 13:00 ET on an early-close
+ * day. After hours, overnight, on weekends and on holidays this is the moment
+ * the last option and stock prices were set, so an analysis can be run "as of
+ * that close" instead of refusing until the next open.
+ */
+export function lastSessionClose(at: Date = new Date()): Date | null {
+  if (nyseSessionStatus(at).status === "OPEN") return null;
+  // Wall-clock ET minutes on an ET calendar date, as a UTC instant.
+  const etAt = (y: number, m: number, d: number, mins: number): Date => {
+    const naive = Date.UTC(y, m - 1, d, Math.floor(mins / 60), mins % 60);
+    return new Date(naive - etOffsetHours(new Date(naive)) * 3_600_000);
+  };
+  const { y, m, day } = etParts(at);
+  // A fortnight back clears any holiday run.
+  for (let i = 0; i < 14; i++) {
+    const probe = new Date(Date.UTC(y, m - 1, day - i));
+    const [py, pm, pd] = [probe.getUTCFullYear(), probe.getUTCMonth() + 1, probe.getUTCDate()];
+    const midday = nyseSessionStatus(etAt(py, pm, pd, 12 * 60)); // open on every trading day, early closes included
+    if (midday.status !== "OPEN") continue;
+    const close = etAt(py, pm, pd, midday.early_close ? 13 * 60 : 16 * 60);
+    if (close.getTime() <= at.getTime()) return close;
+  }
+  return null;
+}
+
 /** "2d 21h", "6h 40m", "in under a minute" — coarse on purpose. */
 export function humanDuration(ms: number): string {
   if (ms <= 60_000) return "under a minute";

@@ -15,7 +15,9 @@ import { OPTIONS_RULES, PAPER_TRADING_ONLY, type OptionsRules } from "./rules";
 import { legFreshness } from "./strategies";
 import { etNaiveToIso, etTradingDate, nyseSessionStatus } from "../marketTime";
 
-const CBOE_SOURCE = "CBOE delayed quotes (public snapshot)";
+export const CBOE_SOURCE = "CBOE delayed quotes (public snapshot)";
+/** Marks an input built "as of the last session close" while the market is closed. */
+export const LAST_CLOSE_SOURCE = "Traxora last-close check";
 /** CBOE's published delay for its public quotes. */
 export const CBOE_DELAY_SECONDS = 15 * 60;
 const MAX_EXPIRIES = 6;
@@ -297,12 +299,36 @@ export type BuildArgs = {
   smartMoney?: "BUY" | "SELL" | "HOLD" | null;
   userContext?: AnalysisInput["user_context"];
   rules?: OptionsRules;
+  /** A chain parsed elsewhere (Nasdaq after the close); used instead of chainJson. */
+  parsedChain?: ParsedChain | null;
+  /** Name and note for that chain's source. */
+  chainSource?: { name: string; note: string };
+  /**
+   * Set while the market is closed: the ISO instant of the last session close.
+   * asOf must then be one second before it. Quotes published after the close
+   * are the closing quotes, so their times are taken as asOf.
+   */
+  lastClose?: string;
 };
+
+/** True when a chain's stock price is that session's closing print (within the last half hour). */
+export function chainAtClose(chain: ParsedChain | null, close: Date): boolean {
+  if (!chain?.priceTimestamp || chain.price === null) return false;
+  const t = Date.parse(chain.priceTimestamp);
+  return t >= close.getTime() - 30 * 60_000 && t <= close.getTime() + 10 * 60_000;
+}
 
 export function buildAnalysisInput(a: BuildArgs): AnalysisInput {
   const rules = a.rules ?? OPTIONS_RULES;
   const today = etTradingDate(new Date(a.asOf));
-  const chain = parseCboeChain(a.chainJson, a.symbol, a.asOf, rules);
+  const parsed = a.parsedChain !== undefined ? a.parsedChain : parseCboeChain(a.chainJson, a.symbol, a.asOf, rules);
+  // After the close, quotes snapshotted later in the evening are still the closing quotes.
+  const chain = parsed && a.lastClose
+    ? { ...parsed, contracts: parsed.contracts.map(c => (c.quote_timestamp && c.quote_timestamp > a.asOf ? { ...c, quote_timestamp: a.asOf } : c)) }
+    : parsed;
+  const chainSource = a.chainSource ?? {
+    name: CBOE_SOURCE, note: "15-minute delayed; each bid/ask time is taken as snapshot time minus the 15-minute delay",
+  };
   const bars = a.storedBars?.length ? a.storedBars : parseYahooBars(a.barsJson);
   const price = chain?.price ?? null;
 
@@ -336,7 +362,7 @@ export function buildAnalysisInput(a: BuildArgs): AnalysisInput {
       price,
       price_timestamp: chain?.priceTimestamp ?? null,
       price_timestamp_kind: chain?.priceTimestamp ? "LAST_TRADE" : null,
-      source: CBOE_SOURCE,
+      source: chainSource.name,
       freshness: {
         status: uAge === null ? "UNKNOWN" : uAge < -rules.freshness.clock_tolerance_seconds ? "UNKNOWN" : uAge <= uMax ? "FRESH" : "STALE",
         age_seconds: uAge,
@@ -359,11 +385,15 @@ export function buildAnalysisInput(a: BuildArgs): AnalysisInput {
     risk_classification: null,
     user_context: a.userContext ?? null,
     sources: [
-      { name: CBOE_SOURCE, snapshot_timestamp: chain?.snapshotTimestamp ?? null, note: "15-minute delayed; each bid/ask time is taken as snapshot time minus the 15-minute delay" },
+      { name: chainSource.name, snapshot_timestamp: chain?.snapshotTimestamp ?? null, note: chainSource.note },
       a.storedBars?.length
         ? { name: "Traxora stored daily bars (Polygon)", snapshot_timestamp: null, note: "Levels and structure use completed sessions only" }
         : { name: "Yahoo Finance daily bars", snapshot_timestamp: null, note: "Levels and structure use completed sessions only" },
       { name: "Alpha Vantage earnings calendar", snapshot_timestamp: null, note: a.earnings.fetchedOk ? "3-month horizon" : "Unavailable for this run" },
+      ...(a.lastClose ? [{
+        name: LAST_CLOSE_SOURCE, snapshot_timestamp: a.lastClose,
+        note: "Market closed: checked as of the last session's close. Prices move when the market opens, so it is checked again then.",
+      }] : []),
     ],
   };
   // Fail loudly in development if the builder ever drifts from the contract.

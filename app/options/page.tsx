@@ -10,7 +10,7 @@ import UserDataSection from "../components/fieldnotes/UserDataSection";
 import DailyPicks from "../components/picks/DailyPicks";
 import { useOptionsList } from "../components/fieldnotes/useOptionsList";
 import { rankIdeas, stateOf } from "../components/fieldnotes/uiState";
-import type { DisplayAnalysis } from "../lib/optionsAnalysis/display";
+import { closeDayLabel, type DisplayAnalysis } from "../lib/optionsAnalysis/display";
 import { agoLabel } from "../lib/relativeTime";
 
 // Options, in plain words. One sentence says whether there's anything worth
@@ -87,10 +87,16 @@ function Overview() {
     openSymbol(s);
   }
 
+  const lastClose = data?.last_close ?? null;
+  const closeDay = lastClose ? closeDayLabel(lastClose) : null;
+  const fromClose = ideas.some(a => a.basis === "LAST_CLOSE");
   const headline = !data ? null
-    : ideas.length > 0 ? `${ideas.length} option ${ideas.length === 1 ? "idea" : "ideas"} passed every check.`
+    : ideas.length > 0 ? `${ideas.length} option ${ideas.length === 1 ? "idea" : "ideas"} passed every check${fromClose ? " at the last close" : ""}.`
     : "No option ideas right now.";
-  const why = !data || ideas.length > 0 ? null
+  const why = !data ? null
+    : ideas.length > 0
+      ? (fromClose && closeDay ? `The market is closed, so these use the closing prices from ${closeDay}. Prices will move when it opens at 9:30 AM ET, and each idea is checked again then.` : null)
+    : !marketOpen && closeDay ? `Nothing passed all our checks on the closing prices from ${closeDay}${top ? ` (most often: ${top[0].toLowerCase()})` : ""}. We’ll look again after the market opens at 9:30 AM ET.`
     : !marketOpen ? "The market is closed, so prices aren’t fresh enough to check safely. We’ll look again after it opens at 9:30 AM ET."
     : `Nothing passed all our safety checks${top ? ` (most often: ${top[0].toLowerCase()})` : ""}. That’s normal — waiting is often the right call.`;
 

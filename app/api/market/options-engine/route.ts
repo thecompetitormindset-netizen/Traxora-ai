@@ -12,9 +12,9 @@ export const maxDuration = 60;
 import { viewer } from "@/app/lib/viewer";
 import { supabaseAdmin } from "@/app/lib/supabase";
 import { UNIVERSE } from "@/app/api/market/options-scan/route";
-import { etTradingDate, nyseSessionStatus, scanWarm, type SessionStatus } from "@/app/lib/marketTime";
+import { etTradingDate, lastSessionClose, nyseSessionStatus, scanWarm, type SessionStatus } from "@/app/lib/marketTime";
 import { checkRateLimit } from "@/app/lib/rateLimit";
-import { toDisplay, toResearch, type DisplayAnalysis, type ResearchDetail, type StoredAnalysis } from "@/app/lib/optionsAnalysis/display";
+import { lastCloseOf, toDisplay, toResearch, type DisplayAnalysis, type ResearchDetail, type StoredAnalysis } from "@/app/lib/optionsAnalysis/display";
 import { SYMBOL_PATTERN, analyzeLiveSymbol, loadEarnings } from "@/app/lib/optionsAnalysis/service";
 import { POLICY_VERSION } from "@/app/lib/optionsAnalysis/policy";
 import { RULES_VERSION } from "@/app/lib/optionsAnalysis/rules";
@@ -50,6 +50,8 @@ export type OptionsAnalysisResponse = {
   reasons: { reason: string; count: number }[];
   /** The latest whole-market scan the option checks were chosen from. */
   market: MarketSummary | null;
+  /** While the market is closed: the session close the ideas were checked at, once that check has run. */
+  last_close: string | null;
 };
 
 export type MarketSummary = {
@@ -119,6 +121,10 @@ const KICK_COOLDOWN_MS = 30_000;
 const RECHECK_COOLDOWN_MS = 2 * 60_000;
 const RECHECK_MAX = 4;
 const MEMCACHE_TTL_MS = 10 * 60_000;
+// While the market is closed, the popular names plus this many of the
+// whole-market scan's strongest are checked once on the last close's prices.
+const CLOSE_TOP_N = 8;
+let closeTriedFor: string | null = null;
 
 const THIN_REASON = "Shares barely trade — its options are too thin";
 const RANKED_REASON = "The whole-market scan ranked it below today's top names";
@@ -137,9 +143,11 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
   let persisted = true;
   // Nothing checked yet today (first visit, or no database): check the
   // popular names right away so the page has something to show.
+  const close = lastSessionClose()?.toISOString() ?? null;
   if (summaries.length === 0) {
     const reuse = memCache?.run_date === etTradingDate() && Date.now() - memCache.at < MEMCACHE_TTL_MS;
-    const fresh = reuse ? { rows: memCache!.rows, persisted: false } : await generateOnce("lazy");
+    if (close && !reuse) closeTriedFor = close;
+    const fresh = reuse ? { rows: memCache!.rows, persisted: false } : await generateOnce("lazy", close ? closeSymbols(marketRun) : undefined);
     persisted = fresh.persisted;
     summaries = fresh.rows.map(r => ({ symbol: r.symbol, review_status: r.review_status, code: r.output?.no_trade_reason?.code ?? null, detail: r.output?.no_trade_reason?.detail ?? null }));
     candidates = fresh.rows.filter(r => r.review_status === "APPROVED_CANDIDATE");
@@ -147,6 +155,20 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
 
   const now = new Date();
   const open = nyseSessionStatus(now).status === "OPEN";
+  // Market closed and nothing checked on the last close's prices yet (on this
+  // instance): check the popular and top-ranked names as of that close.
+  if (close && closeTriedFor !== close && !candidates.some(r => lastCloseOf(r.input) === close)) {
+    closeTriedFor = close;
+    const fresh = await generateOnce("last-close", closeSymbols(marketRun));
+    if (fresh.rows.length) {
+      const bySymbol = new Map(fresh.rows.map(r => [r.symbol, r]));
+      summaries = [...summaries.filter(x => !bySymbol.has(x.symbol)), ...fresh.rows.map(r => ({
+        symbol: r.symbol, review_status: r.review_status, code: r.output?.no_trade_reason?.code ?? null, detail: r.output?.no_trade_reason?.detail ?? null,
+      }))];
+      candidates = [...candidates.filter(r => !bySymbol.has(r.symbol)), ...fresh.rows.filter(r => r.review_status === "APPROVED_CANDIDATE")];
+      persisted = persisted && fresh.persisted;
+    }
+  }
   const shown = candidates.map(r => toDisplay(r, now));
   // Ideas age out quickly on delayed quotes: re-check expired ones in the
   // background, and popular names whose last check hit an old stock price.
@@ -190,6 +212,7 @@ async function overview(origin: string, actor: string, force: boolean): Promise<
     scan,
     reasons,
     market: marketSummary(marketRun),
+    last_close: close && (closeTriedFor === close || candidates.some(r => lastCloseOf(r.input) === close)) ? close : null,
   };
   return Response.json(body, { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } });
 }
@@ -259,14 +282,19 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
   return out;
 }
 
-async function generate(actor: string): Promise<{ rows: Row[]; persisted: boolean }> {
+/** Popular names, then the whole-market scan's strongest, without repeats. */
+function closeSymbols(run: MarketRun | null): string[] {
+  return [...new Set([...UNIVERSE, ...(run?.top_options ?? []).slice(0, CLOSE_TOP_N)])];
+}
+
+async function generate(actor: string, symbols: readonly string[] = UNIVERSE): Promise<{ rows: Row[]; persisted: boolean }> {
   const runDate = etTradingDate();
   const db = tryDb();
   const [earnings, ivHistory] = await Promise.all([loadEarnings(), loadIvHistory(db, runDate)]);
-  const results = (await pool([...UNIVERSE], CONCURRENCY, sym => analyzeSymbol(sym, runDate, earnings, ivHistory.get(sym) ?? [])))
+  const results = (await pool([...symbols], CONCURRENCY, sym => analyzeSymbol(sym, runDate, earnings, ivHistory.get(sym) ?? [])))
     .filter((r): r is NonNullable<typeof r> => r !== null);
   const rows = results.map(r => r.row);
-  memCache = { run_date: runDate, at: Date.now(), rows };
+  memCache = { run_date: runDate, at: Date.now(), rows: [...(memCache?.run_date === runDate ? memCache.rows.filter(x => !rows.some(r => r.symbol === x.symbol)) : []), ...rows] };
   for (const r of rows) symbolCache.set(r.symbol, r);
   if (!db) return { rows, persisted: false };
   const persisted = await persistRows(db, rows, actor);
@@ -279,8 +307,8 @@ async function generate(actor: string): Promise<{ rows: Row[]; persisted: boolea
   return { rows, persisted };
 }
 
-function generateOnce(actor: string) {
-  inflight ??= generate(actor).finally(() => { inflight = null; });
+function generateOnce(actor: string, symbols?: readonly string[]) {
+  inflight ??= generate(actor, symbols).finally(() => { inflight = null; });
   return inflight;
 }
 
@@ -353,6 +381,9 @@ async function researchFor(symbol: string, opts: { force: boolean; actor: string
   // Rows saved by the whole-universe scan are slimmed (no full chain or price
   // history); re-analyze live so the research page has everything.
   if (row && (row.input.bars?.length ?? 0) < 30) row = undefined;
+  // Market closed: a row from before the close is re-checked on the closing prices.
+  const close = lastSessionClose()?.toISOString() ?? null;
+  if (row && close && lastCloseOf(row.input) !== close) row = undefined;
   const age = row ? Date.now() - Date.parse(row.as_of) : Infinity;
   const maxAge = nyseSessionStatus().status === "OPEN" ? REFRESH_WHILE_OPEN_MS : REFRESH_WHILE_CLOSED_MS;
 

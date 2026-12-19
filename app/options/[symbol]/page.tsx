@@ -9,7 +9,7 @@ import ResearchView from "../../components/fieldnotes/ResearchView";
 import { StateBadge, PaperNotice } from "../../components/fieldnotes/primitives";
 import { plainReason, stateOf } from "../../components/fieldnotes/uiState";
 import type { ResearchResponse } from "../../api/market/options-engine/route";
-import type { ResearchDetail } from "../../lib/optionsAnalysis/display";
+import { closeDayLabel, lastCloseOf, type ResearchDetail } from "../../lib/optionsAnalysis/display";
 
 const STRATEGY_WORDS: Record<string, string> = {
   LONG_CALL: "Buy a call — makes money if the price goes up",
@@ -48,15 +48,22 @@ function SimpleAnswer({ d }: { d: ResearchDetail }) {
   const next = ok ? null
     : reason === "Market is closed" ? "Check back after the market opens at 9:30 AM ET."
     : code === "G4_EVENT" ? "Look again after the company’s news is out."
+    : !open ? "Check back after the market opens at 9:30 AM ET."
     : "Check again later — prices and options change during the day.";
   const p = a.pricing;
   const strategy = out?.proposed_structure?.strategy;
+  const closeAt = a.basis === "LAST_CLOSE" ? lastCloseOf({ sources: d.sources }) : null;
   return (
     <section className="rounded-[14px] border border-[var(--mx-line)] bg-[var(--mx-surface)] p-5 sm:p-6 text-[var(--mx-text)]" aria-labelledby="answer-h">
       <p className="text-[13px] text-[var(--mx-text-3)]">Our answer</p>
       <h2 id="answer-h" className="mt-1 text-[24px] sm:text-[28px] leading-tight tracking-[-0.02em]" style={{ fontWeight: 450 }}>
-        {ok ? `${a.symbol} passed every check.` : `No option idea for ${a.symbol} right now.`}
+        {ok ? `${a.symbol} passed every check${closeAt ? " at the last close" : ""}.` : `No option idea for ${a.symbol} right now.`}
       </h2>
+      {ok && closeAt && (
+        <p className="mt-2 text-[15px] text-[var(--mx-text-2)]">
+          The market is closed, so this uses the closing prices from {closeDayLabel(closeAt)}. Prices will move when it opens at 9:30 AM ET, and Traxora checks it again then.
+        </p>
+      )}
       {!ok && <p className="mt-2 text-[15px] text-[var(--mx-text-2)]">Why: {reason.charAt(0).toLowerCase() + reason.slice(1)}. {next}</p>}
       {dir && (
         <p className="mt-2 text-[14px] text-[var(--mx-text-3)]">
